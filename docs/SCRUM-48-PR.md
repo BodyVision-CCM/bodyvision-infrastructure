@@ -26,7 +26,7 @@ la CI publique Utilisateurs est lue sans ce jeton. Le délai de livraison de
 
 ## Validation
 
-- 33 tests Python locaux réussis (API/Docker/kubectl/HTTP simulés).
+- 34 tests Python locaux réussis (API/Docker/kubectl/HTTP simulés).
 - Contrôle CI exécuté contre la vraie API : SHA `4fba345…`, run `46748560177`,
   lint et 82 tests applicatifs réussis en CI.
 - Terraform fmt et validate : cinq racines/modules ; 12 tests persistent et

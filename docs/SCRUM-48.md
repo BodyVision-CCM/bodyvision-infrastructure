@@ -373,7 +373,7 @@ Ces seuils CI ne sont pas une mesure de charge sur GKE.
 
 ### Scripts de livraison et non-régression
 
-`python -m unittest discover -s tests -v` : **33 tests réussis** après revue de PR.
+`python -m unittest discover -s tests -v` : **34 tests réussis** après revue de PR.
 API GitHub, Docker, kubectl et HTTP sont simulés dans cette suite : provenance,
 chemin automatique et manuel, échecs CI, tentative incohérente, 404/403, migration
 bloquante, rollback exact après smoke/apply partiel/rollout/Pod indisponible,
@@ -582,6 +582,11 @@ sont contrôlés. Le mode manuel suit la même provenance et la même CI. Un run
 PR/fork, un scan échoué, une tentative ancienne, un artefact incohérent ou expiré
 ne permet pas de migrer. Aucun droit IAM/RBAC supplémentaire, secret permanent,
 code métier ou exposition publique ajouté.
+
+Le statut et la tentative du build sont relus via l'API après téléchargement,
+puis avant la vérification d'image : une relance qui échoue ou change de
+tentative pendant la préparation invalide l'artefact local, y compris en manuel.
+Un test de régression reproduit ces deux cas avant correction.
 
 Correction de revue : la lecture de la CI du dépôt Utilisateurs public se fait
 **sans transmettre le GITHUB_TOKEN Infrastructure**. Le jeton reste réservé

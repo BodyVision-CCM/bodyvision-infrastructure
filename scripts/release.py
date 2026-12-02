@@ -113,7 +113,8 @@ def prepare():
 
 
 def read_manifest():
-    run = json.loads(Path(".release-run.json").read_text())
+    recorded = json.loads(Path(".release-run.json").read_text())
+    run = github_api(f"{REPO}/actions/runs/{int(recorded['id'])}")
     release = validate_manifest(json.loads(Path("release/users-release.json").read_text()), run)
     if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
         event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())

@@ -77,6 +77,17 @@ class ReleaseTrustTests(unittest.TestCase):
             release.github_api(REPO + "/actions/runs/123")
             self.assertEqual(request.call_args.args[0].headers["Authorization"], "Bearer test-only-token")
 
+    def test_manual_provenance_rechecks_the_live_run_after_artifact_download(self):
+        event = {"inputs": {"image_digest": "sha256:" + "c" * 64}}
+        for update in ({"conclusion": "failure"}, {"run_attempt": 2}):
+            live = {**self.run, **update}
+            with self.subTest(update=update), \
+                    patch.dict("os.environ", {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_EVENT_PATH": "event.json"}), \
+                    patch.object(Path, "read_text", side_effect=[json.dumps(self.run), json.dumps(self.manifest), json.dumps(event)]), \
+                    patch.object(release, "github_api", return_value=live):
+                with self.assertRaises(ValueError):
+                    release.read_manifest()
+
 
 class KubernetesContractTests(unittest.TestCase):
     def test_namespace_enforces_restricted_pods(self):
