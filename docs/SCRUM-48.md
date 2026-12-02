@@ -73,9 +73,11 @@ Le mode manuel exige désormais cet artefact et une CI applicative verte du SHA
 source : une ancienne image sans ces preuves ne peut plus servir de reprise.
 L'artefact expire après 90 jours ; refaire un build/scans avant son expiration
 pour maintenir une cible de rollback admissible. Aucune clé permanente ni PAT
-n'est ajouté : l'API du dépôt Utilisateurs public peut être lue sans jeton dans
-le build ([API des workflow runs](https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-workflow)).
-Une erreur HTTP/quota bloque la livraison ; relancer après résolution.
+n'est ajouté : le build utilise le `github.token` éphémère existant pour lire
+la CI du dépôt Utilisateurs public. Il conserve `contents: read` et aucun droit
+OIDC. Le script ne joint ce jeton qu'aux deux dépôts BodyVision attendus, sur
+`api.github.com`. Une erreur HTTP/quota bloque la livraison ; relancer après
+résolution.
 
 ## Identités, réseau et secrets
 
@@ -588,11 +590,20 @@ puis avant la vérification d'image : une relance qui échoue ou change de
 tentative pendant la préparation invalide l'artefact local, y compris en manuel.
 Un test de régression reproduit ces deux cas avant correction.
 
-Correction de revue : la lecture de la CI du dépôt Utilisateurs public se fait
-**sans transmettre le GITHUB_TOKEN Infrastructure**. Le jeton reste réservé
-aux lectures du dépôt Infrastructure. Le comportement est testé au niveau des
-requêtes HTTP ; les contrôles CI et fraîcheur ont aussi été exécutés contre la
-vraie API, sans mutation.
+Le [build 46913786802](https://github.com/BodyVision-CCM/bodyvision-infrastructure/actions/runs/46913786802)
+du commit `c98bf78` a révélé un échec réel de quota : **HTTP 403 rate limit
+exceeded**, pendant la lecture anonyme de la CI, avant Docker. Les huit jobs
+Terraform de ce commit sont verts
+([run 46913786776](https://github.com/BodyVision-CCM/bodyvision-infrastructure/actions/runs/46913786776)).
+
+Correction : utiliser le `GITHUB_TOKEN` éphémère existant du job, sans élargir
+ses permissions. Le helper ne le transmet qu'aux chemins API des deux dépôts
+attendus, Infrastructure et Utilisateurs ; un autre dépôt ne le reçoit pas.
+Ce périmètre est testé au niveau des requêtes HTTP. Le quota anonyme est partagé
+par IP (60 requêtes/h), contrairement au quota du jeton de workflow
+([limites GitHub](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)).
+Les contrôles CI et fraîcheur ont aussi été exécutés contre la vraie API,
+sans mutation. Une erreur API reste bloquante et ne désactive jamais le contrôle.
 
 ### Concurrence et événements retardés
 

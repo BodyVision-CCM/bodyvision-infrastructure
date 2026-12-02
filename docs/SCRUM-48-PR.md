@@ -20,8 +20,9 @@ et redémarrages des Pods après rollout. La provenance est vérifiée avant OID
 y compris le numéro de tentative du build ; les relances remplacent l'artefact.
 Les événements automatiques dépassés par un build réussi plus récent sont
 refusés avant migration. Le manuel conserve la sélection d'un ancien build
-admissible. Le jeton Infrastructure est réservé aux lectures de ce dépôt ;
-la CI publique Utilisateurs est lue sans ce jeton. Le délai de livraison de
+admissible. Le jeton éphémère existant authentifie les lectures des deux dépôts
+BodyVision attendus pour éviter le quota anonyme, sans permission supplémentaire.
+Il n'est transmis à aucun autre dépôt. Le délai de livraison de
 30 minutes laisse le temps aux attentes migration/rollout/rollback.
 
 ## Validation

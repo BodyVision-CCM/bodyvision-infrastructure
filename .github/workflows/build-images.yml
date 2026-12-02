@@ -50,6 +50,7 @@ jobs:
       - name: Exiger le lint et les tests verts du SHA applicatif exact
         env:
           SOURCE_SHA: ${{ steps.source.outputs.sha }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: python scripts/release.py check-ci
 
       - name: Construire l’image de production

@@ -15,7 +15,7 @@ SOURCE_REPO = "BodyVision-CCM/bodyvision-user-service"
 
 def github_api(path):
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "BodyVision-release"}
-    if path.startswith(REPO + "/") and os.environ.get("GITHUB_TOKEN"):
+    if path.startswith((REPO + "/", SOURCE_REPO + "/")) and os.environ.get("GITHUB_TOKEN"):
         headers["Authorization"] = f"Bearer {os.environ['GITHUB_TOKEN']}"
     request = urllib.request.Request(f"https://api.github.com/repos/{path}", headers=headers)
     with urllib.request.urlopen(request, timeout=30) as response:

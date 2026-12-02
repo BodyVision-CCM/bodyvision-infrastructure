@@ -68,14 +68,16 @@ class ReleaseTrustTests(unittest.TestCase):
                 release.check_latest_build(run)
             release.check_latest_build(rerun)
 
-    def test_source_ci_reads_public_api_without_the_infrastructure_token(self):
+    def test_ephemeral_token_is_limited_to_the_two_expected_repositories(self):
         with patch.dict("os.environ", {"GITHUB_TOKEN": "test-only-token"}), \
                 patch.object(release.urllib.request, "urlopen") as request:
             request.return_value.__enter__.return_value.read.return_value = "{}"
             release.github_api(release.SOURCE_REPO + "/actions/workflows/ci.yml/runs")
-            self.assertNotIn("Authorization", request.call_args.args[0].headers)
+            self.assertEqual(request.call_args.args[0].headers["Authorization"], "Bearer test-only-token")
             release.github_api(REPO + "/actions/runs/123")
             self.assertEqual(request.call_args.args[0].headers["Authorization"], "Bearer test-only-token")
+            release.github_api("attacker/other/actions/runs/123")
+            self.assertNotIn("Authorization", request.call_args.args[0].headers)
 
     def test_manual_provenance_rechecks_the_live_run_after_artifact_download(self):
         event = {"inputs": {"image_digest": "sha256:" + "c" * 64}}
