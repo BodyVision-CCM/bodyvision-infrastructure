@@ -36,6 +36,24 @@ Il n'est transmis à aucun autre dépôt. Le délai de livraison de
 - Image runtime du main Utilisateurs construite localement, labels OCI vérifiés ;
   Trivy 0.76.1 image, dépôt et rendus Kubernetes : 0 CRITICAL. Détails et limites
   dans `docs/SCRUM-48.md`.
+- Commit code `121dd08f179c11faadbfc4ed1e071f515aad9433` :
+  [Terraform CI, 8 jobs verts / 34 tests](https://github.com/BodyVision-CCM/bodyvision-infrastructure/actions/runs/46914351384),
+  [build et Trivy verts](https://github.com/BodyVision-CCM/bodyvision-infrastructure/actions/runs/46914352175).
+  La publication est ignorée sur PR. Le commit de documentation consigne ces
+  preuves sans changer le code contrôlé.
+
+## Revue avant fusion
+
+Revue du diff complet et de ses appelants terminée. Correctifs vérifiés :
+ancien événement automatique/tentative rejeté, état réel du build relu après
+téléchargement, CI exacte obligatoire, quota API évité avec le jeton éphémère
+existant. Aucun point bloquant restant identifié.
+
+Le verrou de livraison sérialise migration et rollout sans annuler le run actif.
+Le manuel conserve un ancien build admissible pour une reprise intentionnelle.
+Le rollback restaure la révision Kubernetes capturée ; il ne rétrograde pas SQL.
+Une annulation forcée du runner peut interrompre ce retour et demande un contrôle
+opérateur. Ces échecs sont simulés par les tests, pas provoqués sur GKE.
 
 ## Impacts et preuve restante
 

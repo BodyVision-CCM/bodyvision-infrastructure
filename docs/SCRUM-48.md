@@ -574,6 +574,18 @@ Les corrections de revue ci-dessous passent à nouveau tous les contrôles avant
 présentation pour fusion ; leurs résultats et liens sont repris dans la
 [fiche de la PR #11](https://github.com/BodyVision-CCM/bodyvision-infrastructure/pull/11).
 
+Résultat après corrections, commit code **`121dd08f179c11faadbfc4ed1e071f515aad9433`** :
+
+- [Terraform CI 46914351384](https://github.com/BodyVision-CCM/bodyvision-infrastructure/actions/runs/46914351384) : **8/8 jobs réussis**, dont format, quatre validations, 12 tests persistent, 3 tests cloud_sql, rendus Kustomize, Trivy et **34 tests Python** (`Ran 34 tests … OK` dans le job Kubernetes).
+- [Images Docker 46914352175](https://github.com/BodyVision-CCM/bodyvision-infrastructure/actions/runs/46914352175) : contrôle CI authentifié du SHA Utilisateurs `4fba345…`, build et scan Trivy réussis ; publication **skipped** attendue sur PR. Le défaut de quota anonyme est corrigé sans nouveau secret ni droit.
+- Le commit suivant ne fait que consigner ces preuves dans la documentation ;
+  il ne change aucun code de workflow, script, test ou manifest.
+
+Bilan de revue : aucun point bloquant restant identifié dans le diff. La fusion
+sert à rendre possible la preuve réelle GKE autorisée ; cette CI de PR ne vaut
+pas une validation de migration/rollout sur le cluster. Les limites du rollback
+et les conditions de fermeture restent celles décrites ci-dessous.
+
 ### Sécurité et provenance
 
 Lecture de l'ensemble du diff, des appelants, tests, manifests, Role Kubernetes
