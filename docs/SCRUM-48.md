@@ -1,9 +1,10 @@
 # SCRUM-48 — Déploiement continu sur GKE
 
 État au **2 décembre 2026** : PR #10 fusionnée ; SCRUM-42 et SCRUM-110 intégrés
-dans Utilisateurs. Les corrections de reprise et les résultats de l'audit sont
-consignés plus bas. La nouvelle version Utilisateurs n'est pas encore validée
-sur GKE ; une session autorisée reste nécessaire.
+dans Utilisateurs. La PR #11 est ouverte pour revue : son workflow manuel corrigé a été validé
+sur GKE réel depuis `b7d7a5c`, puis la session a été fermée et l'OIDC restauré.
+La preuve automatique définitive sur main reste à obtenir après fusion.
+Les résultats et limites de la session du 02/12 figurent en fin de document.
 
 ## Périmètre livré et dépendances
 
@@ -12,7 +13,7 @@ d'identité/RBAC réutilisable. SCRUM-48 reste ouvert : il couvre quatre Deploym
 
 | Workload | Image et commande disponibles | Suite |
 | --- | --- | --- |
-| Utilisateurs | Image SCRUM-43, FastAPI/uvicorn | Socle fusionné ; nouveau main à prouver après les corrections de reprise |
+| Utilisateurs | Image SCRUM-43, FastAPI/uvicorn | Socle fusionné ; PR #11 testée en manuel sur GKE ; revue/fusion puis automatique main à prouver |
 | Ingestion | Dépend de SCRUM-51 et SCRUM-114 | Ajouter son manifest et sa livraison quand l'image existe |
 | Analytique API | Dépôt encore vide au précontrôle du 24/11 | SCRUM-77 et SCRUM-115 |
 | Analytique worker | Même future image que l'API, autre commande | SCRUM-57/115 et RabbitMQ SCRUM-50 |
@@ -144,7 +145,7 @@ terraform -chdir=infra/terraform/environments/persistent plan -input=false -var=
 terraform -chdir=infra/terraform/environments/persistent apply "$env:TEMP/bodyvision-persistent.tfplan"
 
 $sessionFile = Join-Path $env:TEMP 'bodyvision-dev-session.tfvars.json'
-@{
+$json = @{
   project_id = 'bodyvision-509616'
   region = 'europe-west9'
   environment = 'dev'
@@ -152,7 +153,9 @@ $sessionFile = Join-Path $env:TEMP 'bodyvision-dev-session.tfvars.json'
   gke_min_node_count = 1
   gke_max_node_count = 1
   master_authorized_networks = @()
-} | ConvertTo-Json | Set-Content -Encoding utf8 $sessionFile
+} | ConvertTo-Json
+# UTF-8 sans BOM, compatible Windows PowerShell 5.1 et Terraform.
+[System.IO.File]::WriteAllText($sessionFile, $json, [System.Text.UTF8Encoding]::new($false))
 terraform -chdir=infra/terraform/environments/dev init -input=false -backend-config='bucket=bodyvision-509616-bodyvision-tfstate' -backend-config='prefix=environments/dev'
 terraform -chdir=infra/terraform/environments/dev workspace show
 # Arrêter si le workspace n'est pas default.
@@ -230,8 +233,9 @@ gcloud sql instances describe bodyvision-dev-postgres --project=bodyvision-50961
 
 La preuve historique de branche du 24/11 utilisait une ref temporaire depuis
 retirée de `gke_release_allowed_refs`. La PR #10 est fusionnée depuis le 25/11.
-Les prochaines preuves utilisent **main seulement**, sans réouvrir la confiance
-OIDC de branche ni ajouter de déclencheur temporaire.
+La preuve de branche du 02/12 a fait l'objet d'une autorisation exceptionnelle
+séparée, retirée après test (voir bilan final). La prochaine preuve définitive
+utilisera **main seulement**, sans réouvrir la confiance OIDC de branche.
 
 Consigner dans SCRUM-48 : PR/commits, plans, run GitHub, digest/SHA source, Job de
 migration, rollout/probes/JWKS, contrôle RBAC et résultat du nettoyage. La réussite
@@ -480,7 +484,11 @@ trivy image --scanners vuln --severity CRITICAL --exit-code 1 $localImage
 docker image inspect $localImage --format '{{.Id}} {{json .Config.Labels}}'
 ```
 
-## Preuve GKE restant à autoriser
+## Plan initial de validation GKE (historique, avant la session du 02/12)
+
+Ce plan décrit l'état avant l'autorisation exceptionnelle de test de branche.
+Il est conservé pour l'historique ; les résultats effectifs et les étapes encore
+nécessaires sont consignés en fin de document.
 
 La session dev temporaire et son nettoyage sont **autorisés par l'opérateur**
 dans les limites de ce document, après revue et fusion autorisée de la PR #11.
@@ -541,7 +549,7 @@ livraisons Analytique partagent une image et un schéma : coordonner la migratio
 compatible avant chaque rollout, sans relancer deux Jobs concurrents. KEDA/HPA
 restent SCRUM-65/102 ; exposition externe/certificats restent SCRUM-54/55.
 
-Commentaire Jira proposé (non envoyé) :
+Commentaire Jira initial proposé avant le test de branche (historique, non envoyé) :
 
 > Reprise SCRUM-48 du 02/12/2026 : PR #10 bien fusionnée. Le main Utilisateurs
 > 4fba345… intègre les PR #6/#7 de Brice ; CI 46748560177 verte (lint + 82 tests).
@@ -556,7 +564,7 @@ Commentaire Jira proposé (non envoyé) :
 > Proposition de quatre livraisons indépendantes documentée ; aucun ticket créé.
 > SCRUM-48 reste En cours pour les quatre Deployments.
 
-## Revue de la PR #11 avant fusion
+## Revue initiale de la PR #11 avant la session GKE (historique)
 
 ### Publication et contrôles GitHub Actions
 
@@ -663,3 +671,122 @@ cloud avant autorisation de fusion. La session facturable reste regroupée aprè
 fusion : un nœud dans une zone, validation automatique et manuelle, puis plan
 destroy dev vérifié et fermeture obligatoire. SCRUM-48 reste ouvert ; le
 commentaire Jira ci-dessus reste une proposition non envoyée.
+
+## Validation réelle de la PR #11 — 2 décembre 2026
+
+### Périmètre et traçabilité
+
+La PR #11 est ouverte, prête pour revue et non fusionnée. L'opérateur a autorisé
+une session temporaire avant fusion, puis séparément une extension OIDC limitée
+au fournisseur `gke-release`, à la branche
+`refs/heads/codex/scrum-48-users-ci-gate`, au SHA exact testé,
+à `deploy-users.yml` et à `workflow_dispatch`. Aucun rôle supplémentaire
+n'a été ajouté. La configuration initiale a été restaurée après les tests.
+
+- Infrastructure testée : `b7d7a5c5aac46d87d1ab7663e5a6733a6243475e`.
+- Utilisateurs : `4fba34534e490f773a7f16e6525875ca3b9760bf` (CI
+  [46748560177](https://github.com/BodyVision-CCM/bodyvision-user-service/actions/runs/46748560177),
+  lint et 82 tests réussis).
+- Infrastructure de publication : `9483269b255d726f39734844f2e71c4170203a38` (main existant).
+- Artefact `users-release` : ID `15627362292`.
+- Image : `europe-west9-docker.pkg.dev/bodyvision-509616/bodyvision-dev-docker/user-service@sha256:c989f6ff42816fefd0a0bdd41d6bb69025ca96cb466bdd85539733ffd7d2a871`.
+- [Terraform CI 46918060418](https://github.com/BodyVision-CCM/bodyvision-infrastructure/actions/runs/46918060418)
+  et [build/Trivy 46918060341](https://github.com/BodyVision-CCM/bodyvision-infrastructure/actions/runs/46918060341)
+  verts sur le commit testé ; 34 tests Python locaux réussis.
+
+| Preuve GitHub Actions | Résultat |
+| --- | --- |
+| [46921405650](https://github.com/BodyVision-CCM/bodyvision-infrastructure/actions/runs/46921405650) | Nouveau build depuis la branche : CI exacte, build et Trivy réussis ; publication ignorée par conception |
+| [46921412716](https://github.com/BodyVision-CCM/bodyvision-infrastructure/actions/runs/46921412716) | Build, scan et publication réels sur main existant |
+| [46923341353](https://github.com/BodyVision-CCM/bodyvision-infrastructure/actions/runs/46923341353) | Test négatif : digest incohérent refusé à la provenance ; OIDC et Kubernetes ignorés |
+| [46924456751](https://github.com/BodyVision-CCM/bodyvision-infrastructure/actions/runs/46924456751) | Nouveau workflow manuel : provenance, OIDC, migration, rollout et tests réussis |
+
+La publication utilise le workflow existant sur main ; la nouvelle logique de
+build a été testée séparément sur la branche. Cette preuve ne remplace donc pas
+la chaîne automatique définitive après fusion.
+
+### Session et contrôles GKE
+
+SQL démarré en RUNNABLE / ALWAYS ; plan persistent relu : 0 création,
+1 modification sur place du fournisseur OIDC, 0 suppression. Plan et apply dev :
+23 créations, 0 modification, 0 suppression. GKE 1.36.4-gke.2377000, un seul nœud
+privé e2-standard-2 en europe-west9-a, autoscaling borné à 1/1. Bootstrap opérateur
+effectué avant le workflow.
+
+Le run manuel 46924456751 confirme l'image attendue, les contrôles de provenance
+et l'authentification, la migration Alembic 0002 (head), le rollout, /healthz,
+/readyz avec PostgreSQL accessible et JWKS RS256. Deployment 1/1 et Pod 2/2,
+aucun redémarrage lors du contrôle ; ARGON2_MAX_CONCURRENT=2 et 512Mi confirmés.
+
+### Mesure mémoire bornée (Argon2id)
+
+Mesure cgroup réelle du conteneur Utilisateurs : 30 secondes, 544 échantillons,
+surcoût du sampler opérateur inclus. Deux séries de requêtes d'authentification
+sur des comptes inexistants, sans création de données : 12 requêtes à concurrence
+4 (4,70 s) puis 24 à concurrence 8 (9,22 s). Les 36 réponses sont HTTP 401
+attendues ; aucune réponse 500. 44 mesures de santé, latence maximale 369 ms.
+
+| Indicateur | Valeur |
+| --- | ---: |
+| Mémoire initiale | 78 237 696 octets (74,6 Mio) |
+| Pic cgroup | 214 835 200 octets (204,9 Mio) |
+| Pic échantillonné | 214 642 688 octets (204,7 Mio) |
+| Mémoire finale | 79 409 152 octets (75,7 Mio) |
+| Limite | 536 870 912 octets (512 Mio) |
+| Utilisation maximale | 40,0 % |
+| Événements oom / oom_kill / oom_group_kill / max | 0 |
+
+La mémoire revient près de son niveau initial. Le CPU présente du throttling :
+nr_throttled passe de 7 à 131, throttled_usec de 254670 à 9559351.
+Cette mesure est limitée à huit requêtes concurrentes ; elle ne démontre ni
+une capacité maximale ni une tenue à 40 connexions, et ne remplace pas SCRUM-79.
+L'absence de redémarrage après la mesure n'est pas confirmée par un relevé final.
+
+### Fermeture manuelle et restauration OIDC
+
+Codex a été interrompu après le déploiement et la mesure. L'opérateur a terminé
+le nettoyage dans PowerShell sans recréer de ressources.
+
+1. Plan destroy dev relu : uniquement les 23 ressources temporaires ; aucune
+   instance/base SQL, aucun réseau durable, registre, bucket ni valeur de secret
+   dans les suppressions.
+2. Apply du plan dev : 0 ajout, 0 modification, 23 suppressions.
+3. SQL arrêté par `--activation-policy=NEVER`, puis contrôlé STOPPED / NEVER.
+4. Le fichier local `scrum48-proof_override.tf` était encore chargé par
+   Terraform, ce qui expliquait le premier plan persistent sans changement.
+   Il a été déplacé hors du dépôt dans le dossier de preuves sous extension .bak.
+5. Plan correctif ciblé sur
+   `google_iam_workload_identity_pool_provider.gke_release`, SQL arrêté :
+   0 création, 1 modification de la seule attribute_condition, 0 suppression.
+   Apply réussi (0/1/0). La condition réelle a été relue depuis GCP et comparée
+   strictement à oidc-before.json : True. La confiance est revenue à main.
+6. State dev vide, aucun cluster, aucune VM, aucune IP NAT allouée.
+   SQL STOPPED / NEVER confirmé de nouveau après restauration. Les ressources
+   réseau, registre, bucket et instance/base SQL restent dans le state persistent.
+   La liste des bases via l'API renvoie HTTP 400 parce que l'instance est arrêtée :
+   le contenu SQL n'a pas été relu après fermeture. Aucun besoin de la rallumer.
+
+Le ciblage Terraform était exceptionnel, pour ne modifier que le fournisseur
+OIDC sans toucher SQL arrêté. Aucun apply global persistent après l'arrêt.
+À la prochaine session autorisée, une fois SQL RUNNABLE / ALWAYS, relire le
+plan persistent complet avant tout apply.
+
+Les preuves locales sont dans `%TEMP%\bodyvision-scrum48-proof-b7d7a5c`,
+notamment `memory-concurrency.json`, `memory-concurrency.txt`,
+`oidc-before.json` et les plans/logs de création. Le progress.json d'origine
+est un état intermédiaire obsolète (avant nettoyage). Ne pas publier de state,
+plan binaire, kubeconfig, jeton ni secret dans Git/Jira.
+
+### Reste à faire
+
+- Revue et fusion de la [PR #11](https://github.com/BodyVision-CCM/bodyvision-infrastructure/pull/11)
+  selon les protections de main, sans contourner l'approbation humaine.
+- Après fusion, vérifier le nouveau build main et le report lorsque GKE est absent ;
+  lors d'une nouvelle session autorisée, démontrer le déclenchement automatique
+  workflow_run et migration/rollout/HTTP avec l'OIDC définitif (main uniquement).
+- Le mode manuel corrigé a réussi ; le rollback en échec est couvert par les
+  tests simulés. Aucune preuve de rollback réel n'est confirmée pour cette session ;
+  ne pas provoquer de panne sans accord spécifique.
+- Le ticket SCRUM-48 reste En cours : Ingestion (SCRUM-51/114), Analytique-API
+  (SCRUM-77/115) et Analytique-worker (SCRUM-57/115, RabbitMQ SCRUM-50) restent à
+  déployer. KEDA/HPA (SCRUM-102/65) et Ingress/TLS (SCRUM-54/55) restent distincts.
