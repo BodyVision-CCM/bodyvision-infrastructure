@@ -77,18 +77,53 @@ def validate_manifest(manifest, run):
 
 
 def check_latest_build(run):
-    runs = github_api(f"{REPO}/actions/workflows/build-images.yml/runs?branch=main&status=success&per_page=100")["workflow_runs"]
+    validate_run(run)
+    workflow_id = run["workflow_id"]
     trusted = []
-    for candidate in runs:
-        try:
-            validate_run(candidate)
-        except ValueError:
-            continue
-        trusted.append(candidate)
-    latest = max(trusted, key=lambda item: item["run_number"]) if trusted else None
-    if (latest is None or latest["id"] != run["id"]
-            or latest.get("run_attempt", 1) != run.get("run_attempt", 1)):
-        raise ValueError("Automatic release superseded by a newer successful main build")
+    page = 1
+
+    # Use the numeric workflow ID and filter locally.
+    # GitHub's filtered listing may omit a completed build.
+    while True:
+        path = f"{REPO}/actions/workflows/{workflow_id}/runs?per_page=100"
+        if page > 1:
+            path += f"&page={page}"
+
+        runs = github_api(path)["workflow_runs"]
+
+        for candidate in runs:
+            if candidate.get("workflow_id") != workflow_id:
+                continue
+            try:
+                validate_run(candidate)
+            except ValueError:
+                continue
+            trusted.append(candidate)
+
+        if len(runs) < 100:
+            break
+
+        page += 1
+        if page > 20:
+            raise ValueError("Cannot establish build freshness: pagination limit")
+
+    def order(item):
+        return item["run_number"], item.get("run_attempt", 1)
+
+    latest = max(trusted, key=order) if trusted else None
+
+    if latest is not None and order(latest) > order(run):
+        raise ValueError(
+            "Automatic release superseded by a newer successful main build"
+        )
+
+    if (latest is None
+            or latest["id"] != run["id"]
+            or latest["head_sha"] != run["head_sha"]
+            or order(latest) != order(run)):
+        raise ValueError(
+            "Cannot establish build freshness: current build missing or inconsistent"
+        )
 
 
 def output(**values):

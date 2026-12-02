@@ -11,7 +11,7 @@ from release import IMAGE, REPO, validate_image, validate_manifest, validate_run
 
 class ReleaseTrustTests(unittest.TestCase):
     def setUp(self):
-        self.run = {"id": 123, "head_sha": "a" * 40, "conclusion": "success",
+        self.run = {"id": 123, "workflow_id": 407357922, "head_sha": "a" * 40, "conclusion": "success",
                     "head_branch": "main", "event": "workflow_dispatch",
                     "head_repository": {"full_name": REPO}, "path": ".github/workflows/build-images.yml"}
         self.manifest = {"run_id": 123, "infrastructure_sha": "a" * 40,
@@ -67,6 +67,42 @@ class ReleaseTrustTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "superseded"):
                 release.check_latest_build(run)
             release.check_latest_build(rerun)
+
+    def test_numeric_workflow_listing_with_local_filters(self):
+        run = {**self.run, "run_number": 26}
+        older = {**run, "id": 456, "run_number": 24}
+        pr = {**run, "id": 789, "run_number": 27,
+              "event": "pull_request"}
+        failed = {**run, "id": 790, "run_number": 28,
+                  "conclusion": "failure"}
+        with patch.object(release, "github_api", return_value={
+                "workflow_runs": [failed, pr, run, older]}) as api:
+            release.check_latest_build(run)
+            api.assert_called_once_with(
+                f"{REPO}/actions/workflows/407357922/runs?per_page=100")
+
+    def test_missing_current_build_fails_closed(self):
+        run = {**self.run, "run_number": 26}
+        older = {**run, "id": 456, "run_number": 24}
+        for runs in ([], [older]):
+            with patch.object(release, "github_api",
+                              return_value={"workflow_runs": runs}):
+                with self.assertRaisesRegex(ValueError, "Cannot establish"):
+                    release.check_latest_build(run)
+
+    def test_latest_build_checks_following_pages(self):
+        run = {**self.run, "run_number": 26}
+        newer = {**run, "id": 456, "run_number": 27}
+        first_page = [run] + [
+            {**run, "id": 1000 + i, "event": "pull_request"}
+            for i in range(99)
+        ]
+        with patch.object(release, "github_api", side_effect=[
+                {"workflow_runs": first_page},
+                {"workflow_runs": [newer]}]) as api:
+            with self.assertRaisesRegex(ValueError, "superseded"):
+                release.check_latest_build(run)
+            self.assertIn("&page=2", api.call_args.args[0])
 
     def test_ephemeral_token_is_limited_to_the_two_expected_repositories(self):
         with patch.dict("os.environ", {"GITHUB_TOKEN": "test-only-token"}), \

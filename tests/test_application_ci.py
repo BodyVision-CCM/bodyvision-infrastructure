@@ -62,7 +62,7 @@ class ReleasePipelineTests(unittest.TestCase):
     def exercise(self, event_name="workflow_run", digest=None, conclusion="success", labels_sha=None, ci_fails=False,
                  newer_build=False):
         image = release.IMAGE + "@sha256:" + "c" * 64
-        run = {"id": 123, "run_number": 12, "run_attempt": 2, "head_sha": "a" * 40, "conclusion": conclusion,
+        run = {"id": 123, "workflow_id": 407357922, "run_number": 12, "run_attempt": 2, "head_sha": "a" * 40, "conclusion": conclusion,
                "head_branch": "main", "event": "workflow_dispatch",
                "head_repository": {"full_name": release.REPO}, "path": ".github/workflows/build-images.yml"}
         artifact = {"image": image, "source_sha": "b" * 40, "run_id": 123,
