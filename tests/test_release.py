@@ -2,8 +2,10 @@ import json
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import release
 from release import IMAGE, REPO, validate_image, validate_manifest, validate_run
 
 
@@ -31,11 +33,62 @@ class ReleaseTrustTests(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 validate_manifest({**self.manifest, field: value}, self.run)
 
+    def test_rejects_artifact_from_a_previous_build_attempt(self):
+        with self.assertRaises(ValueError):
+            validate_manifest(self.manifest, {**self.run, "run_attempt": 2})
+
     def test_requires_exact_registry_package_and_digest(self):
         for image in [IMAGE + ":latest", "attacker/image@sha256:" + "c" * 64,
                       self.manifest["image"] + "\nattack", IMAGE.replace("user-service", "other") + "@sha256:" + "c" * 64]:
             with self.subTest(image=image), self.assertRaises(ValueError):
                 validate_image(image)
+
+    def test_late_automatic_release_cannot_overwrite_a_newer_successful_build(self):
+        older = {**self.run, "run_number": 4}
+        newer = {**self.run, "id": 456, "run_number": 5}
+        with patch.object(release, "github_api", return_value={"workflow_runs": [older, newer]}):
+            with self.assertRaisesRegex(ValueError, "superseded"):
+                release.check_latest_build(older)
+            release.check_latest_build(newer)
+
+    def test_untrusted_or_missing_latest_build_is_rejected(self):
+        run = {**self.run, "run_number": 4}
+        untrusted = {**run, "id": 456, "run_number": 5, "event": "pull_request"}
+        with patch.object(release, "github_api", return_value={"workflow_runs": [run, untrusted]}):
+            release.check_latest_build(run)
+        with patch.object(release, "github_api", return_value={"workflow_runs": [untrusted]}):
+            with self.assertRaises(ValueError):
+                release.check_latest_build(run)
+
+    def test_completed_rerun_invalidates_the_cached_previous_attempt(self):
+        run = {**self.run, "run_number": 4, "run_attempt": 1}
+        rerun = {**run, "run_attempt": 2}
+        with patch.object(release, "github_api", return_value={"workflow_runs": [rerun]}):
+            with self.assertRaisesRegex(ValueError, "superseded"):
+                release.check_latest_build(run)
+            release.check_latest_build(rerun)
+
+    def test_ephemeral_token_is_limited_to_the_two_expected_repositories(self):
+        with patch.dict("os.environ", {"GITHUB_TOKEN": "test-only-token"}), \
+                patch.object(release.urllib.request, "urlopen") as request:
+            request.return_value.__enter__.return_value.read.return_value = "{}"
+            release.github_api(release.SOURCE_REPO + "/actions/workflows/ci.yml/runs")
+            self.assertEqual(request.call_args.args[0].headers["Authorization"], "Bearer test-only-token")
+            release.github_api(REPO + "/actions/runs/123")
+            self.assertEqual(request.call_args.args[0].headers["Authorization"], "Bearer test-only-token")
+            release.github_api("attacker/other/actions/runs/123")
+            self.assertNotIn("Authorization", request.call_args.args[0].headers)
+
+    def test_manual_provenance_rechecks_the_live_run_after_artifact_download(self):
+        event = {"inputs": {"image_digest": "sha256:" + "c" * 64}}
+        for update in ({"conclusion": "failure"}, {"run_attempt": 2}):
+            live = {**self.run, **update}
+            with self.subTest(update=update), \
+                    patch.dict("os.environ", {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_EVENT_PATH": "event.json"}), \
+                    patch.object(Path, "read_text", side_effect=[json.dumps(self.run), json.dumps(self.manifest), json.dumps(event)]), \
+                    patch.object(release, "github_api", return_value=live):
+                with self.assertRaises(ValueError):
+                    release.read_manifest()
 
 
 class KubernetesContractTests(unittest.TestCase):
@@ -58,6 +111,8 @@ class KubernetesContractTests(unittest.TestCase):
         self.assertEqual(pod["volumes"][0]["csi"]["driver"], "secrets-store-gke.csi.k8s.io")
         env = {e["name"]: e["value"] for e in pod["containers"][0]["env"]}
         self.assertEqual(env["RUN_MIGRATIONS"], "false")
+        self.assertEqual(env["ARGON2_MAX_CONCURRENT"], "2")
+        self.assertEqual(pod["containers"][0]["resources"]["limits"]["memory"], "512Mi")
         self.assertEqual(env["JWT_AUTOGENERATE_KEYS"], "false")
         self.assertEqual(pod["containers"][0]["readinessProbe"]["httpGet"]["path"], "/readyz")
         self.assertEqual(resources[1]["spec"]["type"], "ClusterIP")

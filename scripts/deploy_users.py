@@ -47,6 +47,25 @@ def smoke():
             process.wait()
 
 
+def check_pods(image):
+    pods = json.loads(kubectl("get", "pods", "-l", "app.kubernetes.io/name=users", "-o", "json").stdout)["items"]
+    active = [pod for pod in pods if not pod["metadata"].get("deletionTimestamp")
+              and any(owner["kind"] == "ReplicaSet" for owner in pod["metadata"].get("ownerReferences", []))]
+    if not active:
+        raise RuntimeError("No Users Deployment pod found")
+    for pod in active:
+        spec, status = pod["spec"], pod["status"]
+        users = next(container for container in spec["containers"] if container["name"] == "users")
+        containers = status.get("containerStatuses", []) + status.get("initContainerStatuses", [])
+        expected = {container["name"] for container in spec["containers"] + spec.get("initContainers", [])}
+        if (users["image"] != image or status["phase"] != "Running"
+                or {container["name"] for container in containers if container["ready"]} != expected):
+            raise RuntimeError("Users pod is unavailable or runs an unexpected image")
+        print("POD_VERIFIED " + json.dumps({"name": pod["metadata"]["name"],
+              "resources": {c["name"]: c["resources"] for c in spec["containers"] + spec.get("initContainers", [])},
+              "containers": [{key: c.get(key) for key in ("name", "ready", "restartCount", "imageID")} for c in containers]}))
+
+
 def main():
     release = json.loads(Path(".release.json").read_text())
     image = validate_image(release["image"])
@@ -77,6 +96,7 @@ def main():
         try:
             kubectl("apply", "-f", "-", document=documents)
             kubectl("rollout", "status", "deployment/users", "--timeout=300s")
+            check_pods(image)
             smoke()
         except Exception:
             if previous_revision:

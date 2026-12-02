@@ -131,6 +131,10 @@
                     "value": "false"
                   },
                   {
+                    "name": "ARGON2_MAX_CONCURRENT",
+                    "value": "2"
+                  },
+                  {
                     "name": "JWT_PRIVATE_KEY_FILE",
                     "value": "/var/secrets/jwt-private.pem"
                   },

@@ -5,10 +5,12 @@ on:
   pull_request:
     paths:
       - '.github/workflows/build-images.yml'
+      - 'scripts/release.py'
   push:
     branches: [main]
     paths:
       - '.github/workflows/build-images.yml'
+      - 'scripts/release.py'
 
 permissions:
   contents: read
@@ -25,6 +27,11 @@ jobs:
     outputs:
       source_sha: ${{ steps.source.outputs.sha }}
     steps:
+      - name: Récupérer les contrôles de livraison Infrastructure
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Récupérer les sources Utilisateurs
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,6 +46,12 @@ jobs:
           sha="$(git -C sources/user-service rev-parse HEAD)"
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
           printf 'sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Exiger le lint et les tests verts du SHA applicatif exact
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/release.py check-ci
 
       - name: Construire l’image de production
         env:
@@ -72,6 +85,7 @@ jobs:
           name: runtime-${{ steps.source.outputs.sha }}
           path: ${{ runner.temp }}/runtime-image.tar
           compression-level: 0
+          overwrite: true
           retention-days: 1
           if-no-files-found: error
 
@@ -154,11 +168,12 @@ jobs:
         run: |
           import json, os
           with open('users-release.json', 'w') as f:
-              json.dump({'image': os.environ['PUBLISHED_IMAGE'], 'source_sha': os.environ['SOURCE_SHA'], 'infrastructure_sha': os.environ['GITHUB_SHA'], 'run_id': int(os.environ['GITHUB_RUN_ID'])}, f)
+              json.dump({'image': os.environ['PUBLISHED_IMAGE'], 'source_sha': os.environ['SOURCE_SHA'], 'infrastructure_sha': os.environ['GITHUB_SHA'], 'run_id': int(os.environ['GITHUB_RUN_ID']), 'run_attempt': int(os.environ['GITHUB_RUN_ATTEMPT'])}, f)
       - name: Publish the release manifest after both scans
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: users-release
           path: users-release.json
           retention-days: 90
+          overwrite: true
           if-no-files-found: error
