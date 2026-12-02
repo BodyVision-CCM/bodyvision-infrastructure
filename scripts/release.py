@@ -15,7 +15,7 @@ SOURCE_REPO = "BodyVision-CCM/bodyvision-user-service"
 
 def github_api(path):
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "BodyVision-release"}
-    if os.environ.get("GITHUB_TOKEN"):
+    if path.startswith(REPO + "/") and os.environ.get("GITHUB_TOKEN"):
         headers["Authorization"] = f"Bearer {os.environ['GITHUB_TOKEN']}"
     request = urllib.request.Request(f"https://api.github.com/repos/{path}", headers=headers)
     with urllib.request.urlopen(request, timeout=30) as response:
@@ -76,6 +76,21 @@ def validate_manifest(manifest, run):
     return manifest
 
 
+def check_latest_build(run):
+    runs = github_api(f"{REPO}/actions/workflows/build-images.yml/runs?branch=main&status=success&per_page=100")["workflow_runs"]
+    trusted = []
+    for candidate in runs:
+        try:
+            validate_run(candidate)
+        except ValueError:
+            continue
+        trusted.append(candidate)
+    latest = max(trusted, key=lambda item: item["run_number"]) if trusted else None
+    if (latest is None or latest["id"] != run["id"]
+            or latest.get("run_attempt", 1) != run.get("run_attempt", 1)):
+        raise ValueError("Automatic release superseded by a newer successful main build")
+
+
 def output(**values):
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
         for key, value in values.items():
@@ -104,6 +119,9 @@ def read_manifest():
         event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
         if release["image"] != f"{IMAGE}@{event['inputs']['image_digest']}":
             raise ValueError("Requested digest differs from the successful build artifact")
+    else:
+        # The deployment lock serializes runs but does not guarantee their order.
+        check_latest_build(run)
     return release
 
 

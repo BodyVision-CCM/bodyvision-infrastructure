@@ -1,8 +1,10 @@
-# Description de PR préparée — non publiée
+# Description de la PR #11 — brouillon publié
 
 Titre : `fix(ci): exiger les tests du SHA Utilisateurs et fiabiliser la livraison GKE (SCRUM-48)`
 
 Base : `main` ; branche : `codex/scrum-48-users-ci-gate`.
+
+PR : https://github.com/BodyVision-CCM/bodyvision-infrastructure/pull/11
 
 ## Problème et résultat
 
@@ -16,10 +18,15 @@ main réussi et son artefact pour tout digest manuel. Elle rend la concurrence
 Argon2id explicite à 2, conserve 512Mi et relève disponibilité, image, ressources
 et redémarrages des Pods après rollout. La provenance est vérifiée avant OIDC,
 y compris le numéro de tentative du build ; les relances remplacent l'artefact.
+Les événements automatiques dépassés par un build réussi plus récent sont
+refusés avant migration. Le manuel conserve la sélection d'un ancien build
+admissible. Le jeton Infrastructure est réservé aux lectures de ce dépôt ;
+la CI publique Utilisateurs est lue sans ce jeton. Le délai de livraison de
+30 minutes laisse le temps aux attentes migration/rollout/rollback.
 
 ## Validation
 
-- 28 tests Python locaux réussis (API/Docker/kubectl/HTTP simulés).
+- 33 tests Python locaux réussis (API/Docker/kubectl/HTTP simulés).
 - Contrôle CI exécuté contre la vraie API : SHA `4fba345…`, run `46748560177`,
   lint et 82 tests applicatifs réussis en CI.
 - Terraform fmt et validate : cinq racines/modules ; 12 tests persistent et
@@ -37,10 +44,11 @@ sont refusés ; préparer une cible de rollback avant une session. Une CI en
 cours ou une erreur API bloque le build et demande une relance après résolution.
 
 Aucune modification Terraform/IAM, aucun code métier Utilisateurs modifié.
-Aucune nouvelle publication distante ni preuve GKE complète pour cette version.
+Aucune nouvelle publication d'image ni preuve GKE complète pour cette version.
 Le run post-fusion #10 prouve déjà `workflow_run` + téléchargement ; il échoue
 sur le cluster absent. La preuve migration/rollout/HTTP du nouveau SHA et la
-fermeture de session restent à exécuter après autorisation. Le rollback SQL
+fermeture de session sont autorisées dans le périmètre dev après revue et fusion
+explicitement autorisée, avec plans présentés avant application. Le rollback SQL
 n'est jamais automatique ; les migrations doivent rester compatibles.
 
 SCRUM-48 reste ouvert pour Ingestion, Analytique-API et Analytique-worker.

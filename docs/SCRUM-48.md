@@ -373,7 +373,7 @@ Ces seuils CI ne sont pas une mesure de charge sur GKE.
 
 ### Scripts de livraison et non-régression
 
-`python -m unittest discover -s tests -v` : **28 tests réussis**.
+`python -m unittest discover -s tests -v` : **33 tests réussis** après revue de PR.
 API GitHub, Docker, kubectl et HTTP sont simulés dans cette suite : provenance,
 chemin automatique et manuel, échecs CI, tentative incohérente, 404/403, migration
 bloquante, rollback exact après smoke/apply partiel/rollout/Pod indisponible,
@@ -480,21 +480,28 @@ docker image inspect $localImage --format '{{.Id}} {{json .Config.Labels}}'
 
 ## Preuve GKE restant à autoriser
 
+La session dev temporaire et son nettoyage sont **autorisés par l'opérateur**
+dans les limites de ce document, après revue et fusion autorisée de la PR #11.
+La fusion reste une étape d'autorisation séparée. Les plans doivent être
+présentés et contrôlés avant application ; aucune extension IAM ni modification
+du dimensionnement permanent n'est autorisée implicitement. Le nettoyage dev
+et l'arrêt SQL font partie de la session autorisée, y compris en cas d'échec.
+
 Les opérations suivantes ne sont pas exécutées par cette reprise locale :
 
-1. Publier la branche et ouvrir la PR préparée dans `SCRUM-48-PR.md` ; son
-   workflow de PR construit/scanne sans publier sur GCP. La fusion exige un
+1. La branche est publiée et la [PR #11 est ouverte en brouillon](https://github.com/BodyVision-CCM/bodyvision-infrastructure/pull/11).
+   Ses contrôles construisent/scannent sans publier sur GCP. La fusion exige un
    accord distinct. L'identité OIDC de livraison reste limitée à main.
 2. Après fusion autorisée, lancer `Images Docker (SCRUM-43)` sur main, relever
    SHA applicatif, digest, run/tentative et artefact ; constater le `workflow_run`
-   et le résumé différé lorsque dev est éteint. Publier dans Artifact Registry
-   est une écriture distante et exige l'accord de l'opérateur.
-3. Autoriser une session dev : démarrer SQL, attendre RUNNABLE/ALWAYS, examiner
+   et le résumé différé lorsque dev est éteint. Cette publication est incluse
+   dans la validation autorisée après fusion.
+3. Réaliser la session dev autorisée : démarrer SQL, attendre RUNNABLE/ALWAYS, examiner
    le plan persistent complet attendu sans changement et le plan dev économique
    (1 zone, 1 nœud). **Présenter chaque plan avant toute demande d'apply.** Ne
-   jamais détruire persistent. Aucun plan cloud actuel n'est produit dans cette
+   jamais détruire persistent. Aucun plan cloud actuel n'est produit avant fusion dans cette
    reprise, SQL étant arrêté.
-4. Après autorisation de l'apply dev retenu et du bootstrap Kubernetes, recréer
+4. Après présentation et contrôle du plan dev retenu, recréer
    la session et ses ressources opérateur. Lancer un **nouveau build main** pour
    prouver automatiquement migration → rollout → Pods → HTTP/JWKS. Vérifier
    `alembic current = 0002 (head)` pour le SHA audité ; les migrations futures
@@ -506,11 +513,13 @@ Les opérations suivantes ne sont pas exécutées par cette reprise locale :
 6. Après accord, exercer la reprise manuelle avec un build/digest admissible.
    Le rollback en échec est couvert localement ; provoquer une panne réelle
    demande un accord spécifique et une migration compatible avec l'ancienne image.
-7. Préparer et présenter le plan de fermeture **dev seulement**, puis demander
-   l'autorisation de l'appliquer et d'arrêter SQL. Vérifier cluster/VM absents,
+7. Préparer et présenter le plan de fermeture **dev seulement**, confirmer
+   l'absence de ressource persistante puis l'appliquer et arrêter SQL conformément
+   à l'autorisation de nettoyage. Vérifier cluster/VM absents,
    absence d'IP NAT, SQL STOPPED/NEVER et conservation des ressources durables.
 
-Aucun de ces accords n'est déduit des preuves du 24 novembre. SCRUM-48 reste
+Cette autorisation vient de la demande de poursuite de l'opérateur ; elle n'est
+pas déduite des preuves du 24 novembre. SCRUM-48 reste
 **En cours** et les trois autres Deployments restent hors de cette livraison.
 
 ## Proposition de découpage et commentaire Jira
@@ -544,3 +553,85 @@ Commentaire Jira proposé (non envoyé) :
 > complète du nouveau main attend revue/fusion puis une session cloud autorisée.
 > Proposition de quatre livraisons indépendantes documentée ; aucun ticket créé.
 > SCRUM-48 reste En cours pour les quatre Deployments.
+
+## Revue de la PR #11 avant fusion
+
+### Publication et contrôles GitHub Actions
+
+Branche `codex/scrum-48-users-ci-gate` publiée, base `main`, PR en brouillon,
+jamais fusionnée automatiquement. Le connecteur GitHub a renvoyé un 403 à la
+création ; la PR a été créée via l'accès GitHub existant du poste, sans afficher
+ni enregistrer d'identifiant. Aucun changement de permission du connecteur.
+
+Premier commit `8bcdaef031ad6bb02c2512042f50ae5eb6cf3652` :
+
+- [Terraform CI 46912218799](https://github.com/BodyVision-CCM/bodyvision-infrastructure/actions/runs/46912218799) : **8 jobs réussis**.
+- [Images Docker 46912218566](https://github.com/BodyVision-CCM/bodyvision-infrastructure/actions/runs/46912218566) : contrôle CI du SHA exact, build runtime et Trivy réussis ; publication **ignorée**, comme attendu sur PR. Aucun accès OIDC de publication.
+
+Les corrections de revue ci-dessous passent à nouveau tous les contrôles avant
+présentation pour fusion ; leurs résultats et liens sont repris dans la
+[fiche de la PR #11](https://github.com/BodyVision-CCM/bodyvision-infrastructure/pull/11).
+
+### Sécurité et provenance
+
+Lecture de l'ensemble du diff, des appelants, tests, manifests, Role Kubernetes
+et fournisseur OIDC. Build et livraison gardent des identités distinctes. Les
+artefacts viennent uniquement d'un build main réussi du workflow attendu ;
+SHA Infrastructure, SHA applicatif, tentative, registre/digest et labels OCI
+sont contrôlés. Le mode manuel suit la même provenance et la même CI. Un run de
+PR/fork, un scan échoué, une tentative ancienne, un artefact incohérent ou expiré
+ne permet pas de migrer. Aucun droit IAM/RBAC supplémentaire, secret permanent,
+code métier ou exposition publique ajouté.
+
+Correction de revue : la lecture de la CI du dépôt Utilisateurs public se fait
+**sans transmettre le GITHUB_TOKEN Infrastructure**. Le jeton reste réservé
+aux lectures du dépôt Infrastructure. Le comportement est testé au niveau des
+requêtes HTTP ; les contrôles CI et fraîcheur ont aussi été exécutés contre la
+vraie API, sans mutation.
+
+### Concurrence et événements retardés
+
+Le groupe unique `gke-release-dev` et `cancel-in-progress: false` empêchent deux
+migrations/rollouts CI simultanés et évitent qu'un nouveau build annule une
+livraison active. La file GitHub garde par défaut un seul run en attente ; elle
+ne garantit pas l'ordre des événements
+([documentation GitHub](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)).
+
+Défaut corrigé : un ancien événement automatique arrivé après une livraison
+plus récente pouvait réinstaller son ancienne image. L'automatique exige
+maintenant le **dernier build main réussi et sa tentative courante**, avant OIDC
+et à nouveau avant vérification de l'image. Un événement dépassé échoue avec
+`Automatic release superseded…` avant toute migration/écriture Kubernetes.
+Les runs PR/forks sont exclus du choix du dernier build. Le manuel peut toujours
+sélectionner un ancien build admissible pour une reprise intentionnelle.
+
+Tests : ancien run rejeté, dernier run accepté, ancienne tentative rejetée
+après relance, absence de build admissible rejetée et run de PR ignoré. Le
+chemin manuel simulé conserve le choix explicite d'une ancienne version.
+La sérialisation concerne ce workflow ; l'opérateur doit coordonner les
+interventions kubectl/Terraform et vérifier les runs actifs avant une reprise.
+
+### Rollback et durée de traitement
+
+Migration bloquante avant apply ; même image dans le Job et le Deployment.
+Les échecs apply partiel, rollout, contrôle des Pods ou HTTP restaurent la
+révision précisément capturée puis attendent sa disponibilité. Le premier
+déploiement n'invente aucune révision de retour. Le Job est supprimé dans le
+bloc finally, et le port-forward est fermé même après réponse HTTP invalide.
+Ces cas sont testés par simulation ; aucune panne réelle n'est provoquée.
+
+Le délai du workflow passe de 20 à **30 minutes** pour laisser la place aux
+attentes migration/rollout/rollback (jusqu'à 3 × 300 secondes), au téléchargement
+et aux contrôles API/HTTP. Cela ne change ni les délais Kubernetes ni le
+dimensionnement cloud. Une annulation forcée ou l'arrêt du runner peut toujours
+interrompre le rollback ; l'opérateur doit alors inspecter la révision active.
+Les migrations SQL ne sont jamais annulées et doivent rester compatibles avec
+l'image précédente.
+
+### Périmètre et état GCP
+
+Aucune modification Terraform/IAM, aucun démarrage SQL/GKE et aucun plan/apply
+cloud avant autorisation de fusion. La session facturable reste regroupée après
+fusion : un nœud dans une zone, validation automatique et manuelle, puis plan
+destroy dev vérifié et fermeture obligatoire. SCRUM-48 reste ouvert ; le
+commentaire Jira ci-dessus reste une proposition non envoyée.

@@ -59,9 +59,10 @@ class ApplicationCITests(unittest.TestCase):
 
 
 class ReleasePipelineTests(unittest.TestCase):
-    def exercise(self, event_name="workflow_run", digest=None, conclusion="success", labels_sha=None, ci_fails=False):
+    def exercise(self, event_name="workflow_run", digest=None, conclusion="success", labels_sha=None, ci_fails=False,
+                 newer_build=False):
         image = release.IMAGE + "@sha256:" + "c" * 64
-        run = {"id": 123, "run_attempt": 2, "head_sha": "a" * 40, "conclusion": conclusion,
+        run = {"id": 123, "run_number": 12, "run_attempt": 2, "head_sha": "a" * 40, "conclusion": conclusion,
                "head_branch": "main", "event": "workflow_dispatch",
                "head_repository": {"full_name": release.REPO}, "path": ".github/workflows/build-images.yml"}
         artifact = {"image": image, "source_sha": "b" * 40, "run_id": 123,
@@ -75,7 +76,8 @@ class ReleasePipelineTests(unittest.TestCase):
                 Path("release").mkdir()
                 Path("release/users-release.json").write_text(json.dumps(artifact))
                 with patch.dict(os.environ, GITHUB_EVENT_NAME=event_name, GITHUB_EVENT_PATH="event.json", GITHUB_OUTPUT="outputs"), \
-                        patch.object(release, "github_api", return_value=run), \
+                        patch.object(release, "github_api", side_effect=lambda path: {"workflow_runs": [
+                            {**run, "id": 456, "run_number": 13} if newer_build else run]} if "?" in path else run), \
                         patch.object(release, "check_ci", side_effect=ValueError("CI failed") if ci_fails else None) as ci, \
                         patch.object(release.subprocess, "run") as docker, \
                         patch.object(release.subprocess, "check_output", return_value=json.dumps({
@@ -94,10 +96,14 @@ class ReleasePipelineTests(unittest.TestCase):
         self.exercise()
 
     def test_manual_rollback_requires_a_successful_scanned_build_artifact(self):
-        self.exercise(event_name="workflow_dispatch")
+        self.exercise(event_name="workflow_dispatch", newer_build=True)
         for kwargs in ({"conclusion": "failure"}, {"digest": "sha256:" + "d" * 64}):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 self.exercise(event_name="workflow_dispatch", **kwargs)
+
+    def test_late_automatic_event_is_rejected_before_image_verification(self):
+        with self.assertRaisesRegex(ValueError, "superseded"):
+            self.exercise(newer_build=True)
 
     def test_ci_failure_and_mismatched_image_labels_block_verification(self):
         for kwargs in ({"ci_fails": True}, {"labels_sha": "d" * 40}):
