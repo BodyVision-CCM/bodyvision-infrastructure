@@ -1,4 +1,4 @@
-"""Resolve only trusted build runs or an explicitly selected immutable image."""
+"""Resolve tested images only from successful scanned main builds."""
 import argparse
 import json
 import os
@@ -10,6 +10,45 @@ import urllib.request
 REPO = "BodyVision-CCM/bodyvision-infrastructure"
 IMAGE = "europe-west9-docker.pkg.dev/bodyvision-509616/bodyvision-dev-docker/user-service"
 SOURCE = "https://github.com/BodyVision-CCM/bodyvision-user-service"
+SOURCE_REPO = "BodyVision-CCM/bodyvision-user-service"
+
+
+def github_api(path):
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "BodyVision-release"}
+    if os.environ.get("GITHUB_TOKEN"):
+        headers["Authorization"] = f"Bearer {os.environ['GITHUB_TOKEN']}"
+    request = urllib.request.Request(f"https://api.github.com/repos/{path}", headers=headers)
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.load(response)
+
+
+def check_ci(sha):
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise ValueError("Expected a full application commit SHA")
+    runs = github_api(f"{SOURCE_REPO}/actions/workflows/ci.yml/runs?head_sha={sha}&branch=main&event=push&per_page=100")["workflow_runs"]
+    if not runs:
+        raise ValueError("No main CI run for the application commit; retry after CI succeeds")
+    # Do not fall back to an older success after a failed or pending rerun.
+    run = max(runs, key=lambda item: (item["run_number"], item["run_attempt"]))
+    if not (run["head_sha"] == sha and run["head_branch"] == "main" and run["event"] == "push"
+            and run["head_repository"]["full_name"] == SOURCE_REPO
+            and run["path"] == ".github/workflows/ci.yml"
+            and run["status"] == "completed" and run["conclusion"] == "success"):
+        raise ValueError("The latest main CI run for this application commit must succeed")
+    jobs = []
+    page = 1
+    while True:
+        batch = github_api(f"{SOURCE_REPO}/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100&page={page}")["jobs"]
+        jobs.extend(batch)
+        if len(batch) < 100:
+            break
+        page += 1
+    for name in ("Lint", "Tests (make test)"):
+        matches = [job for job in jobs if job["name"] == name]
+        if len(matches) != 1 or matches[0]["conclusion"] != "success":
+            raise ValueError(f"Application CI job must succeed: {name}")
+    print(f"APPLICATION_CI_OK sha={sha} run={run['id']} attempt={run['run_attempt']}")
+    return run
 
 
 def validate_image(image):
@@ -31,6 +70,7 @@ def validate_manifest(manifest, run):
     validate_image(manifest["image"])
     if not (manifest["run_id"] == run["id"]
             and manifest["infrastructure_sha"] == run["head_sha"]
+            and manifest.get("run_attempt", 1) == run.get("run_attempt", 1)
             and re.fullmatch(r"[0-9a-f]{40}", manifest["source_sha"])):
         raise ValueError("Release artifact does not match its build run")
     return manifest
@@ -46,31 +86,36 @@ def prepare():
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     if os.environ["GITHUB_EVENT_NAME"] == "workflow_run":
         run_id = int(event["workflow_run"]["id"])
-        request = urllib.request.Request(
-            f"https://api.github.com/repos/{REPO}/actions/runs/{run_id}",
-            headers={"Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}",
-                     "Accept": "application/vnd.github+json"})
-        with urllib.request.urlopen(request, timeout=30) as response:
-            run = json.load(response)
-        validate_run(run)
-        Path(".release-run.json").write_text(json.dumps(run))
-        output(mode="build", run_id=run_id)
     else:
         if os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch":
             raise ValueError("Unsupported deployment event")
-        Path(".release-run.json").unlink(missing_ok=True)
-        digest = event["inputs"]["image_digest"]
-        image = validate_image(f"{IMAGE}@{digest}")
-        Path(".release.json").write_text(json.dumps({"image": image}))
-        output(mode="manual", run_id="")
+        validate_image(f"{IMAGE}@{event['inputs']['image_digest']}")
+        run_id = int(event["inputs"]["build_run_id"])
+    run = github_api(f"{REPO}/actions/runs/{run_id}")
+    validate_run(run)
+    Path(".release-run.json").write_text(json.dumps(run))
+    output(run_id=run_id)
+
+
+def read_manifest():
+    run = json.loads(Path(".release-run.json").read_text())
+    release = validate_manifest(json.loads(Path("release/users-release.json").read_text()), run)
+    if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
+        event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+        if release["image"] != f"{IMAGE}@{event['inputs']['image_digest']}":
+            raise ValueError("Requested digest differs from the successful build artifact")
+    return release
+
+
+def manifest():
+    release = read_manifest()
+    Path(".release.json").write_text(json.dumps(release))
+    print(f"RELEASE_ARTIFACT_OK run={release['run_id']} image={release['image']}")
 
 
 def verify():
-    if Path(".release-run.json").exists():
-        run = json.loads(Path(".release-run.json").read_text())
-        release = validate_manifest(json.loads(Path("release/users-release.json").read_text()), run)
-    else:
-        release = json.loads(Path(".release.json").read_text())
+    release = read_manifest()
+    check_ci(release["source_sha"])
     image = validate_image(release["image"])
     subprocess.run(["docker", "pull", image], check=True)
     labels = json.loads(subprocess.check_output([
@@ -78,14 +123,13 @@ def verify():
     sha = labels.get("org.opencontainers.image.revision", "")
     if labels.get("org.opencontainers.image.source") != SOURCE or not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise ValueError("Image source labels are invalid")
-    if release.get("source_sha", sha) != sha:
+    if release["source_sha"] != sha:
         raise ValueError("Image revision differs from the release artifact")
-    release["source_sha"] = sha
-    Path(".release.json").write_text(json.dumps(release))
     print(f"VERIFIED_IMAGE={image}\nSOURCE_SHA={sha}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["prepare", "verify"])
-    {"prepare": prepare, "verify": verify}[parser.parse_args().action]()
+    parser.add_argument("action", choices=["prepare", "manifest", "verify", "check-ci"])
+    {"prepare": prepare, "manifest": manifest, "verify": verify,
+     "check-ci": lambda: check_ci(os.environ["SOURCE_SHA"])}[parser.parse_args().action]()

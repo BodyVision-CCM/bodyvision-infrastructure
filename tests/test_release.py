@@ -31,6 +31,10 @@ class ReleaseTrustTests(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 validate_manifest({**self.manifest, field: value}, self.run)
 
+    def test_rejects_artifact_from_a_previous_build_attempt(self):
+        with self.assertRaises(ValueError):
+            validate_manifest(self.manifest, {**self.run, "run_attempt": 2})
+
     def test_requires_exact_registry_package_and_digest(self):
         for image in [IMAGE + ":latest", "attacker/image@sha256:" + "c" * 64,
                       self.manifest["image"] + "\nattack", IMAGE.replace("user-service", "other") + "@sha256:" + "c" * 64]:
@@ -58,6 +62,8 @@ class KubernetesContractTests(unittest.TestCase):
         self.assertEqual(pod["volumes"][0]["csi"]["driver"], "secrets-store-gke.csi.k8s.io")
         env = {e["name"]: e["value"] for e in pod["containers"][0]["env"]}
         self.assertEqual(env["RUN_MIGRATIONS"], "false")
+        self.assertEqual(env["ARGON2_MAX_CONCURRENT"], "2")
+        self.assertEqual(pod["containers"][0]["resources"]["limits"]["memory"], "512Mi")
         self.assertEqual(env["JWT_AUTOGENERATE_KEYS"], "false")
         self.assertEqual(pod["containers"][0]["readinessProbe"]["httpGet"]["path"], "/readyz")
         self.assertEqual(resources[1]["spec"]["type"], "ClusterIP")

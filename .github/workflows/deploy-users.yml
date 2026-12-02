@@ -11,6 +11,10 @@ on:
         description: "Digest sha256 de l'image Utilisateurs à déployer (ou rétablir)"
         required: true
         type: string
+      build_run_id:
+        description: "ID du build Infrastructure réussi ayant publié ce digest et son artefact users-release"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -39,13 +43,14 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: python scripts/release.py prepare
       - name: Read the scanned image manifest from its build run
-        if: steps.release.outputs.mode == 'build'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: users-release
           run-id: ${{ steps.release.outputs.run_id }}
           github-token: ${{ github.token }}
           path: release
+      - name: Validate artifact provenance before accessing GCP
+        run: python scripts/release.py manifest
       - name: Authenticate the deployment identity
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
@@ -57,24 +62,11 @@ jobs:
           install_components: kubectl,gke-gcloud-auth-plugin
       - name: Check whether the dev session is running
         id: session
-        shell: python
-        run: |
-          import json, os, subprocess
-          result = subprocess.run(['gcloud', 'container', 'clusters', 'describe', 'bodyvision-dev-gke', '--project=bodyvision-509616', '--region=europe-west9', '--format=json'], capture_output=True, text=True)
-          if result.returncode:
-              if os.environ['GITHUB_EVENT_NAME'] == 'workflow_run' and 'NOT_FOUND' in result.stderr:
-                  with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as f:
-                      f.write('Dev est éteint : image publiée, déploiement différé. Relancer manuellement avec le digest pendant une session.\n')
-                  with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
-                      f.write('ready=false\n')
-              else:
-                  raise RuntimeError(result.stderr)
-          else:
-              assert json.loads(result.stdout)['status'] == 'RUNNING', 'GKE is not ready'
-              with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
-                  f.write('ready=true\n')
+        run: python scripts/gke_session.py
       - name: Verify the image and its source labels
         if: steps.session.outputs.ready == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           gcloud auth configure-docker europe-west9-docker.pkg.dev --quiet
           python scripts/release.py verify

@@ -1,5 +1,10 @@
 # SCRUM-48 — Déploiement continu sur GKE
 
+État au **2 décembre 2026** : PR #10 fusionnée ; SCRUM-42 et SCRUM-110 intégrés
+dans Utilisateurs. Les corrections de reprise et les résultats de l'audit sont
+consignés plus bas. La nouvelle version Utilisateurs n'est pas encore validée
+sur GKE ; une session autorisée reste nécessaire.
+
 ## Périmètre livré et dépendances
 
 Cette livraison met en place le chemin réel pour **Utilisateurs** et le socle
@@ -7,7 +12,7 @@ d'identité/RBAC réutilisable. SCRUM-48 reste ouvert : il couvre quatre Deploym
 
 | Workload | Image et commande disponibles | Suite |
 | --- | --- | --- |
-| Utilisateurs | Image SCRUM-43, FastAPI/uvicorn | Migration, rollout et smoke test dans cette PR |
+| Utilisateurs | Image SCRUM-43, FastAPI/uvicorn | Socle fusionné ; nouveau main à prouver après les corrections de reprise |
 | Ingestion | Dépend de SCRUM-51 et SCRUM-114 | Ajouter son manifest et sa livraison quand l'image existe |
 | Analytique API | Dépôt encore vide au précontrôle du 24/11 | SCRUM-77 et SCRUM-115 |
 | Analytique worker | Même future image que l'API, autre commande | SCRUM-57/115 et RabbitMQ SCRUM-50 |
@@ -20,7 +25,7 @@ restent dans SCRUM-54/55. Aucun faux déploiement des services indisponibles.
 
 ```mermaid
 flowchart LR
-  B[Build Utilisateurs sur main] --> S[Scan Trivy et publication par digest]
+  B[SHA main Utilisateurs avec lint et tests verts] --> S[Build, scans Trivy et publication par digest]
   S --> A[Artefact users-release.json]
   A --> W[Deploy Users to GKE]
   W --> C{Session GKE ouverte ?}
@@ -31,23 +36,31 @@ flowchart LR
   T -->|échec| U[Retour à la révision précédente]
 ```
 
-1. `build-images.yml` construit le main Utilisateurs et scanne l'image avant et
+1. `build-images.yml` exige le succès du dernier run `ci.yml` de type `push`
+   sur main pour le **SHA exact du checkout Utilisateurs**, avec les jobs `Lint`
+   et `Tests (make test)` réussis. Une CI absente, en cours, annulée, en échec ou
+   avec un job ignoré bloque avant le build. Il construit ensuite et scanne l'image avant et
    après publication. Après le dernier scan réussi, il publie un petit artefact
    `users-release` (90 jours), avec image par digest, SHA applicatif, SHA
-   Infrastructure et ID du run.
+   Infrastructure, ID du run et numéro de tentative. Une relance remplace ses
+   artefacts ; un artefact d'une ancienne tentative est refusé.
 2. Le succès de ce workflow sur main déclenche `deploy-users.yml`. Un run de PR,
    fork, autre workflow, branche différente ou artefact ne correspondant pas au
-   run est rejeté. La vérification Docker relit les labels OCI source/révision.
+   run est rejeté avant OIDC, même si GKE est absent. La vérification Docker relit
+   les labels OCI source/révision et recontrôle la CI de ce SHA avant migration.
 3. Si GKE est absent, un déclenchement automatique est différé avec une note
    dans le résumé. La CI n'allume ni GKE ni SQL. Un lancement manuel pendant une
-   session permet de déployer le digest choisi ou de revenir à une ancienne image.
+   session permet de déployer le digest choisi ou de revenir à une ancienne image,
+   en fournissant aussi l'ID d'un build main réussi qui a publié son artefact.
 4. Un Job `users-migrate-*` applique `alembic upgrade head` avec le rôle SQL du
    service. L'application conserve `RUN_MIGRATIONS=false`. Le Job doit réussir
    avant toute modification du Deployment ; il est supprimé après le contrôle.
 5. La même image est déployée avec une mise à jour progressive (un Pod reste
    disponible). Le workflow attend le rollout et teste `/healthz`, `/readyz`
    (PostgreSQL accessible) et `/.well-known/jwks.json` (RS256), par port-forward
-   local au runner. Aucun LoadBalancer public n'est créé.
+   local au runner. Il contrôle aussi l'image et la disponibilité des Pods Users
+   et proxy, et journalise leurs ressources, imageID et compteurs de redémarrage.
+   Aucun LoadBalancer public n'est créé.
 6. Si le rollout ou le smoke test échoue, la révision précédente du Deployment
    est restaurée si elle existe. Les migrations SQL ne sont jamais rétrogradées
    automatiquement : les migrations doivent rester compatibles avec l'image
@@ -55,8 +68,14 @@ flowchart LR
 
 Un push dans Utilisateurs ne lance pas encore le workflow central : lancer
 `Images Docker (SCRUM-43)` sur main Infrastructure pour publier puis déclencher
-la livraison. Après fusion de cette PR, la chaîne automatique utilise le nouvel
-artefact ; les anciens runs de build ne possèdent pas cet artefact.
+la livraison. Les builds antérieurs à la PR #10 n'ont pas d'artefact de livraison.
+Le mode manuel exige désormais cet artefact et une CI applicative verte du SHA
+source : une ancienne image sans ces preuves ne peut plus servir de reprise.
+L'artefact expire après 90 jours ; refaire un build/scans avant son expiration
+pour maintenir une cible de rollback admissible. Aucune clé permanente ni PAT
+n'est ajouté : l'API du dépôt Utilisateurs public peut être lue sans jeton dans
+le build ([API des workflow runs](https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-workflow)).
+Une erreur HTTP/quota bloque la livraison ; relancer après résolution.
 
 ## Identités, réseau et secrets
 
@@ -105,18 +124,21 @@ gcloud sql instances describe bodyvision-dev-postgres --project=bodyvision-50961
 ```
 
 Attendre **RUNNABLE / ALWAYS avant de planifier persistent** (voir SCRUM-49).
-Initialiser, relire puis appliquer le plan complet persistent : les nouvelles
-ressources attendues sont uniquement l'identité OIDC/IAM de livraison et son accès
-en lecture au registre. Aucun changement SQL/réseau ni suppression n'est attendu.
+La PR #10 et son identité sont déjà intégrées : le plan complet persistent est
+attendu **sans changement**. Cette reprise ne modifie aucun fichier Terraform.
+Ne pas appliquer de dérive SQL/réseau/IAM ou suppression sans analyse et accord.
 Initialiser ensuite dev, relire son plan complet et l'appliquer pour la session.
 Les deux nouveaux secrets doivent exister avant la création de leurs droits IAM.
 
 Exemple PowerShell pour une session économique (plans hors du dépôt) :
 
 ```powershell
-terraform -chdir=infra/terraform/environments/persistent init
-terraform -chdir=infra/terraform/environments/persistent plan -out="$env:TEMP/bodyvision-persistent.tfplan"
-# Relire le plan avant la commande suivante.
+terraform -chdir=infra/terraform/environments/persistent init -input=false -backend-config='bucket=bodyvision-509616-bodyvision-tfstate' -backend-config='prefix=environments/persistent'
+terraform -chdir=infra/terraform/environments/persistent workspace show
+# Arrêter si le workspace n'est pas default.
+terraform -chdir=infra/terraform/environments/persistent plan -input=false -var='project_id=bodyvision-509616' -out="$env:TEMP/bodyvision-persistent.tfplan"
+# Si le plan est sans changement, aucun apply persistent n'est nécessaire.
+# Tout apply exige la relecture du plan et l'autorisation de l'opérateur.
 terraform -chdir=infra/terraform/environments/persistent apply "$env:TEMP/bodyvision-persistent.tfplan"
 
 $sessionFile = Join-Path $env:TEMP 'bodyvision-dev-session.tfvars.json'
@@ -129,7 +151,9 @@ $sessionFile = Join-Path $env:TEMP 'bodyvision-dev-session.tfvars.json'
   gke_max_node_count = 1
   master_authorized_networks = @()
 } | ConvertTo-Json | Set-Content -Encoding utf8 $sessionFile
-terraform -chdir=infra/terraform/environments/dev init
+terraform -chdir=infra/terraform/environments/dev init -input=false -backend-config='bucket=bodyvision-509616-bodyvision-tfstate' -backend-config='prefix=environments/dev'
+terraform -chdir=infra/terraform/environments/dev workspace show
+# Arrêter si le workspace n'est pas default.
 terraform -chdir=infra/terraform/environments/dev plan -var-file="$sessionFile" -out="$env:TEMP/bodyvision-dev.tfplan"
 # Relire le plan avant la commande suivante.
 terraform -chdir=infra/terraform/environments/dev apply "$env:TEMP/bodyvision-dev.tfplan"
@@ -155,9 +179,16 @@ Après un destroy dev, il faut recréer ce bootstrap dans le nouveau cluster.
 
 ## Déclencher et diagnostiquer
 
-Dans Actions, `Deploy Users to GKE` → `Run workflow` → branche main →
-`image_digest = sha256:<64 caractères hexadécimaux>`. La même commande permet un
-retour explicite à une ancienne image compatible avec le schéma actuel.
+Dans Actions, lancer d'abord `Images Docker (SCRUM-43)` sur main. Son succès
+déclenche automatiquement `Deploy Users to GKE`. Ne pas utiliser un lancement
+manuel pour prétendre prouver `workflow_run`.
+
+Pour une reprise manuelle : `Deploy Users to GKE` → `Run workflow` → main →
+`image_digest = sha256:<64 caractères hexadécimaux>` et `build_run_id = <ID du
+build Infrastructure réussi ayant publié ce digest>`. Le même téléchargement
+d'artefact et les mêmes contrôles sont obligatoires pour un rollback. Une image
+ayant échoué au scan final, un artefact expiré ou un digest différent est refusé.
+La version retenue doit rester compatible avec le schéma actuel.
 
 Le résumé du run donne le digest et le SHA source. Pour un contrôle opérateur :
 
@@ -195,11 +226,10 @@ gcloud sql instances patch bodyvision-dev-postgres --project=bodyvision-509616 -
 gcloud sql instances describe bodyvision-dev-postgres --project=bodyvision-509616 --format="yaml(state,settings.activationPolicy)"
 ```
 
-Pour la preuve de branche, autoriser temporairement sa ref exacte dans
-`gke_release_allowed_refs`, puis retirer cette autorisation et le déclencheur
-de preuve après le test. Le code par défaut autorise main seulement. Fusionner
-cette PR avant un autre apply persistent depuis main, pour conserver la nouvelle
-identité déjà appliquée pendant la preuve.
+La preuve historique de branche du 24/11 utilisait une ref temporaire depuis
+retirée de `gke_release_allowed_refs`. La PR #10 est fusionnée depuis le 25/11.
+Les prochaines preuves utilisent **main seulement**, sans réouvrir la confiance
+OIDC de branche ni ajouter de déclencheur temporaire.
 
 Consigner dans SCRUM-48 : PR/commits, plans, run GitHub, digest/SHA source, Job de
 migration, rollout/probes/JWKS, contrôle RBAC et résultat du nettoyage. La réussite
@@ -260,7 +290,7 @@ Le dernier plan persistent, réalisé avant l'arrêt SQL, indiquait **No changes
 Le résultat du destroy et l'état final du cluster sont consignés dans
 [SCRUM-48](https://bodyvision.atlassian.net/browse/SCRUM-48?focusedCommentId=10432).
 
-## Conditions après revue de la PR #10
+## Conditions historiques après revue de la PR #10
 
 Fusionner avant tout nouvel apply persistent depuis main. Après fusion, lancer
 un plan persistent depuis main (attendu : **No changes**), puis un run depuis
@@ -272,6 +302,245 @@ SCRUM-42 ne bloque pas la fusion de #10. SCRUM-48 reste ouvert et aucune démo
 ne doit utiliser ce déploiement tant que les tests Utilisateurs (`make test`)
 ne tournent pas en CI.
 
-Limites à traiter ensuite : le mode manuel accepte encore un digest ayant
-échoué au second scan Trivy. Le rollback ne restaure pas le schéma : réaliser
-les migrations en deux temps, ajout puis retrait une version plus tard.
+La réserve historique du mode manuel (digest ayant échoué au second scan Trivy)
+est traitée par la reprise du 2 décembre ci-dessous. Le rollback ne restaure pas
+le schéma : réaliser les migrations en deux temps, ajout puis retrait une version
+plus tard.
+
+## Audit initial du 2 décembre 2026
+
+Audit réalisé avant modification, puis corrections locales sur
+`codex/scrum-48-users-ci-gate`, créée depuis le main Infrastructure à jour.
+Le fichier utilisateur non suivi `build_report.py` est conservé hors livraison.
+Les descriptions, commentaires et dépendances des tickets SCRUM-42/43/45/48/49/
+50/51/57/77/108/110/114/115 ont été consultés. Leurs statuts seuls ne servent pas
+de preuve. Aucune écriture Jira ni création de ticket n'a été effectuée.
+
+### Sources et preuves réelles consultées
+
+| Source | Résultat observé |
+| --- | --- |
+| Infrastructure main `9483269b255d726f39734844f2e71c4170203a38` | [PR #10 fusionnée le 25/11](https://github.com/BodyVision-CCM/bodyvision-infrastructure/pull/10) ; workflows/manifests/scripts locaux identiques à ce main avant correction |
+| Utilisateurs main `4fba34534e490f773a7f16e6525875ca3b9760bf` | [PR #6, CI](https://github.com/BodyVision-CCM/bodyvision-user-service/pull/6) et [PR #7, Argon2id](https://github.com/BodyVision-CCM/bodyvision-user-service/pull/7), par Brice, fusionnées le 01/12 ; copie temporaire de main pour l'audit, aucun code métier modifié |
+| [CI Tests 46748560177](https://github.com/BodyVision-CCM/bodyvision-user-service/actions/runs/46748560177) | Push main du SHA `4fba345…`, jobs `Lint` et `Tests (make test)` réussis ; journal : **82 passed, 2 warnings in 17.68s**, PostgreSQL réel jetable |
+| [Sécurité Utilisateurs 46748560170](https://github.com/BodyVision-CCM/bodyvision-user-service/actions/runs/46748560170) | Scan Trivy réussi sur ce même SHA |
+| [Terraform CI 45627802367](https://github.com/BodyVision-CCM/bodyvision-infrastructure/actions/runs/45627802367) | CI main post-fusion réussie |
+| [Build 45627802157](https://github.com/BodyVision-CCM/bodyvision-infrastructure/actions/runs/45627802157) | Publication réussie ; artefact `users-release` ID `15029161614`, non expiré, lié à ce run/main et conservé jusqu'au 23/02/2027 |
+| [Deploy automatique 45628115186](https://github.com/BodyVision-CCM/bodyvision-infrastructure/actions/runs/45628115186) | Événement **workflow_run**, résolution du build, téléchargement de l'artefact et OIDC réussis ; échec au contrôle du cluster absent, avant vérification Docker/migration/rollout |
+| GCP, lecture seule au 02/12 | `clusters list = []`, `compute instances list = []`, SQL `STOPPED / NEVER`, plafond disque 20 Gio ; NAT sans champ `natIp` |
+
+Le run du 25/11 prouve déjà le déclenchement automatique et le téléchargement
+inter-run. Il **ne prouve pas** le déploiement automatique complet : celui-ci
+reste à jouer pendant une session. La preuve réelle du 24/11 reste historique,
+sur l'ancien SHA Utilisateurs `dbdc218…`, antérieur à Argon2id borné.
+
+### Problèmes identifiés et corrections
+
+| Constat | Conséquence | Correction locale |
+| --- | --- | --- |
+| Le build central ne consulte pas `ci.yml` | Un SHA dont les tests échouent peut être publié et déployé | Contrôle du SHA exact et des deux jobs avant build, puis avant migration ; aucun repli sur un ancien succès après un échec récent |
+| Le contrôle de session cherche seulement `NOT_FOUND` | Le vrai message `ResponseError: code=404, message=Not found…` fait échouer la livraison hors session | Script testé `gke_session.py` : 404/NOT_FOUND → différé seulement en automatique ; 403, panne réseau, état non RUNNING et absence en manuel restent bloquants |
+| Le mode manuel accepte seulement un digest | Un scan final échoué peut être contourné | ID d'un build main réussi obligatoire, artefact obligatoire, provenance/run/tentative/SHA/digest vérifiés avant OIDC |
+| Le manifest n'explicite pas la concurrence Argon2id | Le dimensionnement dépend implicitement du défaut applicatif | `ARGON2_MAX_CONCURRENT=2`, mémoire `512Mi` conservée |
+| Pas de relevé des ressources et redémarrages dans le script | Preuve d'exploitation incomplète | Contrôle des Pods du Deployment et du proxy après rollout ; relevé limité aux ressources, imageID, ready et restartCount, sans environnement ni secrets |
+
+### SCRUM-110, ressources et sondes
+
+`Settings.argon2_max_concurrent` vaut 2 par défaut et accepte 1 à 32. Le
+`BoundedSemaphore` commun couvre `hash_password`, `verify_password` et
+`verify_dummy`. Ce dernier appelle la vérification interne sans reprendre le
+sémaphore : pas d'interblocage lorsque la concurrence vaut 1. Les paramètres
+Argon2id restent ceux d'argon2-cffi, 64 Mio par hachage ; aucune baisse introduite.
+
+Le [README du SHA audité](https://github.com/BodyVision-CCM/bodyvision-user-service/blob/4fba34534e490f773a7f16e6525875ca3b9760bf/README.md)
+documente `concurrence × 64 Mio + environ 150 Mo`, un pic d'environ 240 Mo
+avec 2 hachages et 370 Mo avec 4, sous 40 connexions simultanées. La limite
+**512Mi de l'application** est conservée, distincte des **256Mi du proxy**.
+Requests applicatives inchangées : 100m/256Mi ; limit CPU : 1. Ce sont un socle
+dev, pas un dimensionnement de débit prouvé : les mesures README portent sur la
+mémoire, pas sur la latence avec quota CPU 1. Aucun relèvement CPU/mémoire ne se
+justifie sans mesure sur le Pod cible. Le doublement temporaire des Pods pendant
+le rollout doit tenir sur le nœud de session.
+
+`/healthz` est maintenant asynchrone et indépendant du pool de threads saturé
+par les connexions en attente. `/readyz` conserve son contrôle PostgreSQL et
+son 503 si la base est indisponible ; JWKS reste RS256. Les trois tests
+`test_argon2_limit.py` font partie de la CI verte : plafond mémoire 300 Mo pour
+la concurrence 2, aucune réponse 500, liveness < 1 seconde, contrôle sans borne.
+Ces seuils CI ne sont pas une mesure de charge sur GKE.
+
+## Vérifications locales de la reprise
+
+### Scripts de livraison et non-régression
+
+`python -m unittest discover -s tests -v` : **28 tests réussis**.
+API GitHub, Docker, kubectl et HTTP sont simulés dans cette suite : provenance,
+chemin automatique et manuel, échecs CI, tentative incohérente, 404/403, migration
+bloquante, rollback exact après smoke/apply partiel/rollout/Pod indisponible,
+premier déploiement sans révision précédente, état/image des Pods et contenu des
+trois réponses HTTP avec fermeture du port-forward. La syntaxe du script
+PowerShell de bootstrap est également validée, sans l'exécuter.
+
+Le contrôle CI a également été exécuté **contre la vraie API GitHub** :
+
+```powershell
+$env:SOURCE_SHA = '4fba34534e490f773a7f16e6525875ca3b9760bf'
+python scripts/release.py check-ci
+# APPLICATION_CI_OK sha=4fba34534e490f773a7f16e6525875ca3b9760bf run=46748560177 attempt=1
+```
+
+### Terraform fmt, validate et tests existants
+
+Terraform **1.14.4**, Google **8.2.0** verrouillé : fmt récursif réussi,
+`validate` réussi pour bootstrap, persistent, dev, prod et module cloud_sql ;
+**12 tests persistent + 3 tests cloud_sql réussis**. Fournisseur Google simulé,
+aucun apply réel ni accès au state distant pour ces tests. Certaines étapes
+`command = apply` des tests opèrent seulement sur le state fictif.
+
+Pour éviter qu'un ancien `.terraform` réutilise un backend GCS, isoler les
+données de chaque racine ; les essais initiaux dans le bac à sable ont échoué
+(DNS puis fournisseur ne répondant pas). La validation finale a réussi avec un
+dossier temporaire neuf et le fournisseur déjà installé comme miroir local :
+
+```powershell
+terraform -chdir=infra/terraform fmt -check -recursive
+$mirror = (Resolve-Path 'infra/terraform/environments/persistent/.terraform/providers').Path
+foreach ($root in @('bootstrap','environments/persistent','environments/dev','environments/prod','modules/cloud_sql')) {
+  $env:TF_DATA_DIR = Join-Path $env:TEMP ('scrum48-validation-' + ($root -replace '/', '-'))
+  terraform "-chdir=infra/terraform/$root" init -backend=false -input=false -lockfile=readonly "-plugin-dir=$mirror"
+  if ($LASTEXITCODE) { throw "init: $root" }
+  terraform "-chdir=infra/terraform/$root" validate -no-color
+  if ($LASTEXITCODE) { throw "validate: $root" }
+  if ($root -in @('environments/persistent','modules/cloud_sql')) {
+    terraform "-chdir=infra/terraform/$root" test -no-color
+    if ($LASTEXITCODE) { throw "test: $root" }
+  }
+}
+Remove-Item Env:TF_DATA_DIR
+```
+
+Sur un poste sans miroir installé, omettre `-plugin-dir` pour télécharger la
+version verrouillée. Ne pas conserver `TF_DATA_DIR` de validation pour une
+session réelle utilisant le backend distant.
+
+### Kustomize et workflows
+
+kubectl **1.34.1** / Kustomize **5.7.1** : rendus network-policies, overlays/dev,
+users et bootstrap-dev réussis, sans cluster. actionlint **1.7.12** : les quatre
+workflows passent. `git diff --check` réussi. Commandes :
+
+```powershell
+foreach ($overlay in @('network-policies','overlays/dev','users','bootstrap-dev')) {
+  kubectl kustomize "infra/kubernetes/$overlay" | Out-Null
+  if ($LASTEXITCODE) { throw "kustomize: $overlay" }
+}
+actionlint
+git diff --check
+```
+
+Les manifests JSON sont consommés par Kustomize mais ne sont pas tous détectés
+comme objets Kubernetes par le scan de répertoire Trivy. Scanner aussi leur
+rendu YAML pour couvrir effectivement leur configuration.
+
+### Sécurité
+
+Trivy **0.76.1**, seuil existant CRITICAL : scan du dépôt avec
+`vuln,secret,misconfig` réussi (0 résultat CRITICAL). Les fichiers Terraform et
+workflows n'ajoutent aucune identité, permission ni clé permanente. Le scan
+local ne remplace pas les scans obligatoires avant/après publication du run CI.
+
+Le rendu YAML de `users` et `bootstrap-dev` passe aussi `trivy config` au seuil
+CRITICAL. L'image runtime du SHA `4fba345…` a été **construite localement** avec
+Docker et scannée : 0 CRITICAL pour Debian 13.8 (87 paquets) et les dépendances
+Python. Labels OCI source et révision relus et corrects. ID local :
+`sha256:007afed312d6d1180d9be32613664b9211eda17aafce22bc4ec0f3ee33f835a9`.
+Cet ID d'image locale n'est **pas** un digest publié Artifact Registry et ne
+doit pas être utilisé pour lancer une livraison GKE. Aucune image n'a été poussée.
+
+```powershell
+trivy fs --scanners vuln,secret,misconfig --severity CRITICAL --exit-code 1 --skip-dirs .git --skip-dirs '**/.terraform' .
+$scanDir = Join-Path $env:TEMP 'scrum48-kustomize-security'
+New-Item -ItemType Directory -Force $scanDir | Out-Null
+foreach ($overlay in @('users','bootstrap-dev')) {
+  kubectl kustomize "infra/kubernetes/$overlay" | Set-Content -Encoding utf8 (Join-Path $scanDir "$overlay.yaml")
+  if ($LASTEXITCODE) { throw "kustomize: $overlay" }
+}
+trivy config --severity CRITICAL --exit-code 1 $scanDir
+
+# Copie temporaire indépendante du checkout développeur ; utiliser un dossier neuf.
+$sourceDir = Join-Path $env:TEMP 'bodyvision-scrum48-users-audit-20261202'
+# git clone --depth=1 --branch main https://github.com/BodyVision-CCM/bodyvision-user-service.git $sourceDir
+# Vérifier HEAD avant de reprendre le SHA ci-dessous ; un main futur peut différer.
+$sourceSha = '4fba34534e490f773a7f16e6525875ca3b9760bf'
+$localImage = "bodyvision/scrum48-users:$sourceSha"
+docker build --pull --target runtime --label "org.opencontainers.image.revision=$sourceSha" --label 'org.opencontainers.image.source=https://github.com/BodyVision-CCM/bodyvision-user-service' -t $localImage $sourceDir
+trivy image --scanners vuln --severity CRITICAL --exit-code 1 $localImage
+docker image inspect $localImage --format '{{.Id}} {{json .Config.Labels}}'
+```
+
+## Preuve GKE restant à autoriser
+
+Les opérations suivantes ne sont pas exécutées par cette reprise locale :
+
+1. Publier la branche et ouvrir la PR préparée dans `SCRUM-48-PR.md` ; son
+   workflow de PR construit/scanne sans publier sur GCP. La fusion exige un
+   accord distinct. L'identité OIDC de livraison reste limitée à main.
+2. Après fusion autorisée, lancer `Images Docker (SCRUM-43)` sur main, relever
+   SHA applicatif, digest, run/tentative et artefact ; constater le `workflow_run`
+   et le résumé différé lorsque dev est éteint. Publier dans Artifact Registry
+   est une écriture distante et exige l'accord de l'opérateur.
+3. Autoriser une session dev : démarrer SQL, attendre RUNNABLE/ALWAYS, examiner
+   le plan persistent complet attendu sans changement et le plan dev économique
+   (1 zone, 1 nœud). **Présenter chaque plan avant toute demande d'apply.** Ne
+   jamais détruire persistent. Aucun plan cloud actuel n'est produit dans cette
+   reprise, SQL étant arrêté.
+4. Après autorisation de l'apply dev retenu et du bootstrap Kubernetes, recréer
+   la session et ses ressources opérateur. Lancer un **nouveau build main** pour
+   prouver automatiquement migration → rollout → Pods → HTTP/JWKS. Vérifier
+   `alembic current = 0002 (head)` pour le SHA audité ; les migrations futures
+   peuvent faire évoluer la tête attendue. Ne pas se contenter de MIGRATION_JOB_OK.
+5. Relever les ressources et restartCount immédiatement puis après observation
+   de la session ; attendre 1/1 Deployment et 2/2 conteneurs prêts sans OOMKilled.
+   L'absence de redémarrage est une observation à consigner, pas une propriété
+   démontrée par la seule réussite du rollout.
+6. Après accord, exercer la reprise manuelle avec un build/digest admissible.
+   Le rollback en échec est couvert localement ; provoquer une panne réelle
+   demande un accord spécifique et une migration compatible avec l'ancienne image.
+7. Préparer et présenter le plan de fermeture **dev seulement**, puis demander
+   l'autorisation de l'appliquer et d'arrêter SQL. Vérifier cluster/VM absents,
+   absence d'IP NAT, SQL STOPPED/NEVER et conservation des ressources durables.
+
+Aucun de ces accords n'est déduit des preuves du 24 novembre. SCRUM-48 reste
+**En cours** et les trois autres Deployments restent hors de cette livraison.
+
+## Proposition de découpage et commentaire Jira
+
+Proposition à valider, **aucun nouveau ticket créé** :
+
+| Livraison indépendante | Dépendances | Critères propres |
+| --- | --- | --- |
+| Utilisateurs | SCRUM-42, 43, 49, 108, 110 terminés ; session autorisée | Chaîne automatique complète, migration, rollout, sondes/JWKS, provenance et reprise documentée |
+| Ingestion Go | SCRUM-51 (sources/commande), SCRUM-114 (image), SCRUM-45/50 (topologie/broker), SCRUM-100 (bucket/identité) | CI et image propres, publication RabbitMQ et accès GCS minimal, Deployment et Service interne, readiness avec dépendances |
+| Analytique-API | SCRUM-77, SCRUM-115 (image commune/commande API), SCRUM-49 (SQL), migration partagée SCRUM-57 | API interne disponible, migration Analytique coordonnée avant les deux workloads ; aucun besoin d'attendre l'exécution du worker pour valider la livraison technique |
+| Analytique-worker | SCRUM-57 (commande/migration), SCRUM-115, SCRUM-45/50, SCRUM-49/100 | Deployment distinct depuis la même image que l'API, consommation/persistance et sondes techniques, aucun Service métier ni Ingress |
+
+Le socle SCRUM-108/RBAC, les règles réseau et les tests de confiance sont
+réutilisables ; étendre explicitement les autorisations par workload. Les deux
+livraisons Analytique partagent une image et un schéma : coordonner la migration
+compatible avant chaque rollout, sans relancer deux Jobs concurrents. KEDA/HPA
+restent SCRUM-65/102 ; exposition externe/certificats restent SCRUM-54/55.
+
+Commentaire Jira proposé (non envoyé) :
+
+> Reprise SCRUM-48 du 02/12/2026 : PR #10 bien fusionnée. Le main Utilisateurs
+> 4fba345… intègre les PR #6/#7 de Brice ; CI 46748560177 verte (lint + 82 tests).
+> Audit du run automatique 45628115186 : téléchargement users-release et OIDC
+> réussis, puis échec sur un 404 GKE absent. Corrections locales : report hors
+> session, contrôle CI du SHA exact avant build/déploiement, provenance manuelle
+> obligatoire depuis un build scanné réussi, concurrence Argon2id=2/512Mi et
+> relevé des Pods. Tests locaux et contrôles détaillés dans docs/SCRUM-48.md.
+> Aucune nouvelle publication, migration ou application Terraform distante.
+> GKE/VM absents, SQL STOPPED/NEVER au contrôle du 02/12. La preuve automatique
+> complète du nouveau main attend revue/fusion puis une session cloud autorisée.
+> Proposition de quatre livraisons indépendantes documentée ; aucun ticket créé.
+> SCRUM-48 reste En cours pour les quatre Deployments.
