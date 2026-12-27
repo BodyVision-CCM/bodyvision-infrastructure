@@ -5,8 +5,10 @@
 Le routage public et la collecte Prometheus ont fonctionné sur **Utilisateurs**
 dans une session GKE réelle du projet `bodyvision-509616`, région `europe-west9`.
 Raphaël a ensuite contrôlé les métriques et le routage dans la console GCP.
-Les deux tickets passent au statut Jira disponible **En cours de revue**, qui
-correspond à la demande « en cours de vérification ».
+Après un passage en revue pour cette preuve, les deux tickets sont revenus en
+**Bloqué** à la demande de Raphaël : leur périmètre complet attend encore les
+services Ingestion et Analytique. La PR livre la partie Utilisateurs validée ;
+elle ne clôture ni SCRUM-54 ni SCRUM-56.
 
 Les services Ingestion et Analytique restent dépendants de leurs livraisons
 backend et de SCRUM-114/115 ; ils ne sont pas déclarés déployés ou collectés ici.
