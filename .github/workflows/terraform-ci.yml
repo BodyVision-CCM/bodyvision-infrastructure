@@ -39,6 +39,8 @@ jobs:
         run: |
           kubectl kustomize infra/kubernetes/users > "$RUNNER_TEMP/bodyvision-users.yaml"
           kubectl kustomize infra/kubernetes/bootstrap-dev > "$RUNNER_TEMP/bodyvision-bootstrap.yaml"
+          kubectl kustomize infra/kubernetes/gateway-dev > "$RUNNER_TEMP/bodyvision-gateway.yaml"
+          kubectl kustomize infra/kubernetes/monitoring-dev > "$RUNNER_TEMP/bodyvision-monitoring.yaml"
       - name: Test release trust, rollout and migration contracts
         run: python -m unittest discover -s tests -v
 
@@ -112,6 +114,30 @@ jobs:
         run: terraform init -backend=false -input=false -lockfile=readonly
       - name: Test private PostgreSQL contract
         working-directory: infra/terraform/modules/cloud_sql
+        run: terraform test -no-color
+
+  edge-monitoring:
+    name: Test ${{ matrix.module }} without GCP
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [gke, gateway_security]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "1.14.4"
+          terraform_wrapper: false
+      - name: Initialize module without backend
+        working-directory: infra/terraform/modules/${{ matrix.module }}
+        run: terraform init -backend=false -input=false -lockfile=readonly
+      - name: Test Gateway protection and managed collection
+        working-directory: infra/terraform/modules/${{ matrix.module }}
         run: terraform test -no-color
 
   trivy:

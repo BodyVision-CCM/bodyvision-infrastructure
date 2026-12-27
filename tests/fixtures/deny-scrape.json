@@ -1,0 +1,16 @@
+{
+  "apiVersion": "v1",
+  "kind": "Pod",
+  "metadata": {"name": "proof-unlabelled-scrape", "namespace": "bodyvision", "labels": {"bodyvision-proof": "scrum54-56"}},
+  "spec": {
+    "restartPolicy": "Never", "activeDeadlineSeconds": 30, "automountServiceAccountToken": false,
+    "securityContext": {"runAsNonRoot": true, "runAsUser": 10001, "seccompProfile": {"type": "RuntimeDefault"}},
+    "containers": [{
+      "name": "probe",
+      "image": "europe-west9-docker.pkg.dev/bodyvision-509616/bodyvision-dev-docker/user-service@sha256:c989f6ff42816fefd0a0bdd41d6bb69025ca96cb466bdd85539733ffd7d2a871",
+      "command": ["python", "-c", "import socket,urllib.request,urllib.error,sys\nsocket.gethostbyname('users.bodyvision.svc.cluster.local')\ntry:\n r=urllib.request.urlopen('http://users.bodyvision.svc.cluster.local/metrics',timeout=4)\nexcept urllib.error.URLError as e:\n if not isinstance(e.reason,(TimeoutError,socket.timeout)): raise\n print('UNLABELLED_POD_SCRAPE_BLOCKED')\nexcept (TimeoutError,socket.timeout):\n print('UNLABELLED_POD_SCRAPE_BLOCKED')\nelse:\n print('UNEXPECTED_ACCESS',r.status);sys.exit(1)"],
+      "securityContext": {"allowPrivilegeEscalation": false, "readOnlyRootFilesystem": true, "capabilities": {"drop": ["ALL"]}},
+      "resources": {"requests": {"cpu": "25m", "memory": "32Mi"}, "limits": {"cpu": "100m", "memory": "64Mi"}}
+    }]
+  }
+}

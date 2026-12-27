@@ -40,12 +40,17 @@ Si son nom est changé dans SCRUM-102, adapter la politique avant installation.
 | Ingestion, Analytique worker | RabbitMQ, TCP 5672 | Publication/consommation |
 | Opérateur KEDA dans `keda` | RabbitMQ, TCP 5672/15672 | Scaler AMQP ou management |
 | Quatre applications | Observability, TCP 4317/4318 | OTLP |
-| Collecte `gmp-system` / observability | Quatre applications, `http` | Scraping |
+| Pods `collector` dans `gmp-system` / observability | Quatre applications, `http` | Scraping |
 | Pods du namespace | kube-dns / NodeLocal DNS, UDP/TCP 53 | DNS |
 | Pods du namespace | Metadata GKE, TCP 80/8080 | Workload Identity |
 | Applications et observability | Destinations externes, TCP 443 | API GCP/Cloud SQL Connectors |
 
 Les sélecteurs de Pods sans sélecteur de namespace sont limités à `bodyvision`.
+Pour la collecte gérée sur GKE Standard, le namespace `gmp-system` et le label
+`app.kubernetes.io/name=collector` sont exigés sur le **même pair** : un autre
+Pod de ce namespace n'obtient pas cet accès. Le port `http` est commun à l'API
+et aux métriques : NetworkPolicy ne filtre pas les chemins HTTP. Le routage
+public doit donc continuer à exclure `/metrics` et `/v1/internal`.
 DNS autorise `kube-dns` et `node-local-dns` dans `kube-system`, ainsi que
 `169.254.20.10/32`, sur UDP/TCP 53. Sur GKE 1.36 / Dataplane V2, le cache local
 peut utiliser une IP de Pod : le seul CIDR link-local ne suffit pas.

@@ -1,3 +1,9 @@
+variable "enable_managed_prometheus" {
+  description = "Configure la collecte gérée Prometheus ; null conserve le comportement du fournisseur."
+  type        = bool
+  default     = null
+}
+
 variable "project_id" {
   description = "Identifiant du projet Google Cloud"
   type        = string

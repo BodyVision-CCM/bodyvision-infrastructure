@@ -1,0 +1,213 @@
+{
+  "validated_on": "2026-12-27",
+  "project": "bodyvision-509616",
+  "region": "europe-west9",
+  "scope": [
+    "users"
+  ],
+  "deployment_run": "https://github.com/BodyVision-CCM/bodyvision-infrastructure/actions/runs/52113116646",
+  "build_run": "https://github.com/BodyVision-CCM/bodyvision-infrastructure/actions/runs/46948067260",
+  "application_sha": "4fba34534e490f773a7f16e6525875ca3b9760bf",
+  "image_digest": "sha256:c989f6ff42816fefd0a0bdd41d6bb69025ca96cb466bdd85539733ffd7d2a871",
+  "gateway_conditions": [
+    {
+      "lastTransitionTime": "2026-12-27T13:07:23Z",
+      "message": "The OSS Gateway API has deprecated this condition, do not depend on it.",
+      "observedGeneration": 1,
+      "reason": "Scheduled",
+      "status": "True",
+      "type": "Scheduled"
+    },
+    {
+      "lastTransitionTime": "2026-12-27T13:07:23Z",
+      "message": "",
+      "observedGeneration": 1,
+      "reason": "Accepted",
+      "status": "True",
+      "type": "Accepted"
+    },
+    {
+      "lastTransitionTime": "2026-12-27T13:22:01Z",
+      "message": "",
+      "observedGeneration": 1,
+      "reason": "Programmed",
+      "status": "True",
+      "type": "Programmed"
+    },
+    {
+      "lastTransitionTime": "2026-12-27T13:22:01Z",
+      "message": "The OSS Gateway API has altered the \"Ready\" condition semantics and reserved it for future use.  GKE Gateway will stop emitting it in a future update, use \"Programmed\" instead.",
+      "observedGeneration": 1,
+      "reason": "Ready",
+      "status": "True",
+      "type": "Ready"
+    },
+    {
+      "lastTransitionTime": "2026-12-27T13:22:01Z",
+      "message": "",
+      "observedGeneration": 1,
+      "reason": "Healthy",
+      "status": "True",
+      "type": "networking.gke.io/GatewayHealthy"
+    }
+  ],
+  "backend_policy_conditions": [
+    {
+      "lastTransitionTime": "2026-12-27T13:09:55Z",
+      "message": "",
+      "reason": "Attached",
+      "status": "True",
+      "type": "Attached"
+    }
+  ],
+  "gateway_checks": [
+    {
+      "scheme": "https",
+      "path": "/v1/users/me",
+      "status": 401
+    },
+    {
+      "scheme": "https",
+      "path": "/v1/auth/login",
+      "status": 422
+    },
+    {
+      "scheme": "http",
+      "path": "/v1/users/me",
+      "status": 301,
+      "location": "https://api.bodyvision.invalid:443/v1/users/me"
+    },
+    {
+      "scheme": "https",
+      "path": "/metrics",
+      "status": 404
+    },
+    {
+      "scheme": "https",
+      "path": "/v1/internal/users/00000000-0000-0000-0000-000000000000/morphology",
+      "status": 404
+    },
+    {
+      "scheme": "https",
+      "path": "/healthz",
+      "status": 404
+    },
+    {
+      "scheme": "https",
+      "path": "/readyz",
+      "status": 404
+    },
+    {
+      "scheme": "https",
+      "path": "/.well-known/jwks.json",
+      "status": 404
+    },
+    {
+      "scheme": "https",
+      "path": "/docs",
+      "status": 404
+    },
+    {
+      "scheme": "https",
+      "path": "/openapi.json",
+      "status": 404
+    },
+    {
+      "scheme": "https",
+      "path": "/v1/users-admin",
+      "status": 404
+    },
+    {
+      "scheme": "https",
+      "path": "/v1/authz",
+      "status": 404
+    },
+    {
+      "scheme": "https",
+      "path": "/v1/users/../internal/users/00000000-0000-0000-0000-000000000000/morphology",
+      "status": 302,
+      "location": "https://api.bodyvision.invalid/v1/internal/users/00000000-0000-0000-0000-000000000000/morphology"
+    },
+    {
+      "scheme": "https",
+      "path": "/v1/internal/users/00000000-0000-0000-0000-000000000000/morphology",
+      "status": 404
+    },
+    {
+      "scheme": "https",
+      "path": "/v1/users/%2e%2e/internal",
+      "status": 302,
+      "location": "https://api.bodyvision.invalid/v1/internal"
+    },
+    {
+      "scheme": "https",
+      "path": "/v1/internal",
+      "status": 404
+    },
+    {
+      "scheme": "https",
+      "path": "/v1%2finternal/users",
+      "status": 404
+    }
+  ],
+  "rate_check": [
+    {
+      "scheme": "https",
+      "path": "/v1/auth/login",
+      "status": 422
+    },
+    {
+      "scheme": "https",
+      "path": "/v1/auth/login",
+      "status": 422
+    },
+    {
+      "scheme": "https",
+      "path": "/v1/auth/login",
+      "status": 422
+    },
+    {
+      "scheme": "https",
+      "path": "/v1/auth/login",
+      "status": 429
+    }
+  ],
+  "temporary_auth_limit": 3,
+  "restored_auth_limit": 30,
+  "prometheus": [
+    {
+      "query": "up{namespace=\"bodyvision\",job=\"users\"}",
+      "value": "1"
+    },
+    {
+      "query": "http_requests_total{namespace=\"bodyvision\",job=\"users\",handler=\"/v1/auth/login\"}",
+      "value": "23"
+    }
+  ],
+  "network_negative_probe": "UNLABELLED_POD_SCRAPE_BLOCKED",
+  "cleanup": {
+    "dev_state_count": 0,
+    "clusters": 0,
+    "vms": 0,
+    "forwarding_rules": 0,
+    "backends": 0,
+    "url_maps": 0,
+    "http_proxies": 0,
+    "https_proxies": 0,
+    "health_checks": 0,
+    "ssl_certificates": 0,
+    "negs": 0,
+    "security_policies": 0,
+    "sql_state": "STOPPED",
+    "sql_activation": "NEVER",
+    "nat_info": {
+      "result": [
+        {
+          "natName": "bodyvision-dev-nat"
+        }
+      ]
+    }
+  },
+  "session_node_disks": 0,
+  "external_addresses": 0
+}

@@ -2,6 +2,13 @@ project_id  = "bodyvision-509616"
 region      = "europe-west9"
 environment = "dev"
 
+# SCRUM-56 : cibles configurées séparément par PodMonitoring.
+enable_managed_prometheus = true
+# SCRUM-54 : activation explicite de la politique Cloud Armor payante.
+enable_gateway_security           = false
+gateway_auth_requests_per_minute  = 30
+gateway_users_requests_per_minute = 300
+
 subnetwork_cidr         = "10.10.0.0/20"
 pods_secondary_cidr     = "10.20.0.0/16"
 services_secondary_cidr = "10.30.0.0/20"

@@ -1,0 +1,9 @@
+{
+  "apiVersion": "monitoring.googleapis.com/v1",
+  "kind": "PodMonitoring",
+  "metadata": {"name": "users", "namespace": "bodyvision"},
+  "spec": {
+    "selector": {"matchLabels": {"app.kubernetes.io/name": "users"}},
+    "endpoints": [{"port": "http", "path": "/metrics", "interval": "60s", "timeout": "10s"}]
+  }
+}

@@ -571,6 +571,11 @@
                   "matchLabels": {
                     "kubernetes.io/metadata.name": "gmp-system"
                   }
+              },
+              "podSelector": {
+                "matchLabels": {
+                  "app.kubernetes.io/name": "collector"
+                }
                 }
               },
               {
