@@ -58,8 +58,27 @@ resource "google_container_cluster" "this" {
     channel = "CHANNEL_STANDARD"
   }
 
-  logging_service    = "logging.googleapis.com/kubernetes"
-  monitoring_service = "monitoring.googleapis.com/kubernetes"
+  # GKE rejects mixing either legacy *_service field with either *_config.
+  logging_service    = var.enable_managed_prometheus == null ? "logging.googleapis.com/kubernetes" : null
+  monitoring_service = var.enable_managed_prometheus == null ? "monitoring.googleapis.com/kubernetes" : null
+
+  dynamic "logging_config" {
+    for_each = var.enable_managed_prometheus == null ? [] : [true]
+    content {
+      enable_components = ["SYSTEM_COMPONENTS", "WORKLOADS"]
+    }
+  }
+
+  dynamic "monitoring_config" {
+    for_each = var.enable_managed_prometheus == null ? [] : [var.enable_managed_prometheus]
+    content {
+      enable_components = ["SYSTEM_COMPONENTS"]
+
+      managed_prometheus {
+        enabled = monitoring_config.value
+      }
+    }
+  }
 
   resource_labels = {
     application = "bodyvision"

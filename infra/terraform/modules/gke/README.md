@@ -31,3 +31,14 @@ L'installation Helm de KEDA relève de SCRUM-102 ; les ports de ses webhooks et 
 son serveur de métriques sont préparés par le module network. Le contrôleur
 Gateway API est activé, mais aucune Gateway, HTTPRoute ou ressource de load
 balancing n'est créée par ce module.
+
+SCRUM-56 ajoute `enable_managed_prometheus`. Dev le passe à `true` : la collecte
+gérée est activée, avec les métriques système conservées. La valeur par défaut
+du module est `null`, afin de ne pas reconfigurer les autres environnements.
+Les cibles applicatives sont déclarées séparément dans
+[`monitoring-dev`](../../../kubernetes/monitoring-dev/kustomization.yaml).
+Le compte des nœuds possède déjà `roles/monitoring.metricWriter` ; aucun nouveau
+rôle propriétaire ni compte de service collecteur n'est nécessaire.
+
+Voir la [procédure SCRUM-54/56](../../../../docs/SCRUM-54-56.md) pour les tests
+réels et la fermeture d'une session.

@@ -1,3 +1,27 @@
+variable "enable_managed_prometheus" {
+  description = "Collecte Prometheus gérée du cluster dev (SCRUM-56)."
+  type        = bool
+  default     = true
+}
+
+variable "enable_gateway_security" {
+  description = "Crée la politique Cloud Armor payante (SCRUM-54), après revue du coût et du plan."
+  type        = bool
+  default     = false
+}
+
+variable "gateway_auth_requests_per_minute" {
+  description = "Limite partagée par IP pour les routes /v1/auth."
+  type        = number
+  default     = 30
+}
+
+variable "gateway_users_requests_per_minute" {
+  description = "Limite par IP pour les routes /v1/users."
+  type        = number
+  default     = 300
+}
+
 variable "project_id" {
   description = "Identifiant du projet Google Cloud BodyVision"
   type        = string

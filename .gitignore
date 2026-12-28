@@ -36,6 +36,7 @@ planout
 .release.json
 .release-run.json
 __pycache__/
+.validation/
 *.pyc
 
 # Ignore CLI configuration files

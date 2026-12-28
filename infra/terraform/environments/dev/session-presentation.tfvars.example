@@ -1,0 +1,12 @@
+# Session de présentation : un nœud, aucune exposition IP du control plane.
+project_id                        = "bodyvision-509616"
+region                            = "europe-west9"
+environment                       = "dev"
+node_locations                    = ["europe-west9-a"]
+gke_min_node_count                = 1
+gke_max_node_count                = 1
+master_authorized_networks        = []
+enable_managed_prometheus         = true
+enable_gateway_security           = true
+gateway_auth_requests_per_minute  = 30
+gateway_users_requests_per_minute = 300

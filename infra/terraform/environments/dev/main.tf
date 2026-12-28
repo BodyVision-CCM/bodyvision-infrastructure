@@ -57,6 +57,8 @@ module "gke" {
 
   deletion_protection = false
 
+  enable_managed_prometheus = var.enable_managed_prometheus
+
   depends_on = [module.iam]
 }
 
